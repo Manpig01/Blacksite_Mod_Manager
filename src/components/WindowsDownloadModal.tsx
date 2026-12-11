@@ -50,11 +50,15 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
 
   if (!isOpen) return null;
 
-  const cleanRepo = repoSlug.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, '');
-  const releaseBaseUrl = `https://github.com/${cleanRepo || 'manpig7805/blacksite-mod-manager'}/releases`;
-  const setupExeUrl = `${releaseBaseUrl}/download/v${appVersion}-latest/Blacksite-Mod-Manager-Setup-${appVersion}.exe`;
-  const portableExeUrl = `${releaseBaseUrl}/download/v${appVersion}-latest/Blacksite-Mod-Manager-Portable-${appVersion}.exe`;
-  const actionsUrl = `https://github.com/${cleanRepo || 'manpig7805/blacksite-mod-manager'}/actions`;
+  const DEFAULT_REPO = 'Manpig01/Blacksite_Mod_Manager';
+  const rawRepo = repoSlug.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '');
+  const isValidRepoSlug = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(rawRepo);
+  const safeRepo = isValidRepoSlug ? rawRepo : DEFAULT_REPO;
+
+  const releaseBaseUrl = `https://github.com/${safeRepo}/releases`;
+  const setupExeUrl = `${releaseBaseUrl}/download/v${appVersion}/Blacksite-Mod-Manager-Setup-${appVersion}.exe`;
+  const portableExeUrl = `${releaseBaseUrl}/download/v${appVersion}/Blacksite-Mod-Manager-Portable-${appVersion}.exe`;
+  const actionsUrl = `https://github.com/${safeRepo}/actions`;
 
   const copyToClipboard = (text: string, label: string) => {
     navigator.clipboard.writeText(text);
@@ -154,18 +158,29 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
                   <FolderGit2 className="w-4 h-4 text-[#EA580C]" />
                   <span>GitHub Repository:</span>
                 </div>
-                <input
-                  type="text"
-                  value={repoSlug}
-                  onChange={(e) => setRepoSlug(e.target.value)}
-                  placeholder="username/repository"
-                  className="bg-[#181B20] border border-[#2B303C] rounded px-2.5 py-1 text-xs text-[#E8EAEE] font-mono flex-1 focus:outline-none focus:border-[#EA580C]"
-                  title="Target repository for GitHub Actions release downloads"
-                />
+                <div className="flex-1 space-y-1">
+                  <input
+                    type="text"
+                    value={repoSlug}
+                    onChange={(e) => setRepoSlug(e.target.value)}
+                    placeholder="owner/repository"
+                    className={`w-full bg-[#181B20] border rounded px-2.5 py-1 text-xs text-[#E8EAEE] font-mono focus:outline-none ${
+                      isValidRepoSlug
+                        ? 'border-[#2B303C] focus:border-[#EA580C]'
+                        : 'border-amber-500/60 focus:border-amber-400'
+                    }`}
+                    title="Target repository for GitHub Actions release downloads"
+                  />
+                  {!isValidRepoSlug && (
+                    <p className="text-[10px] text-amber-400">
+                      Expected format: owner/repo (using {DEFAULT_REPO} until valid)
+                    </p>
+                  )}
+                </div>
                 <a
                   href={releaseBaseUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="text-xs text-[#EA580C] hover:text-[#F97316] flex items-center gap-1 shrink-0 font-medium"
                 >
                   <span>Releases</span>
@@ -199,7 +214,7 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
                     <a
                       href={setupExeUrl}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="w-full bg-[#EA580C] hover:bg-[#F97316] text-white text-xs font-semibold py-2 px-3 rounded-lg flex items-center justify-center gap-2 transition-colors shadow-sm cursor-pointer"
                     >
                       <Download className="w-4 h-4" />
@@ -248,7 +263,7 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
                     <a
                       href={portableExeUrl}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="w-full bg-[#20252D] hover:bg-[#2A313C] border border-[#2B303C] hover:border-[#3B82F6]/60 text-[#E8EAEE] text-xs font-semibold py-2 px-3 rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
                       <Download className="w-4 h-4 text-[#3B82F6]" />
@@ -341,7 +356,7 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
                   </div>
                   <div className="flex items-center gap-2 text-[#E8EAEE]">
                     <span className="w-5 h-5 rounded-full bg-[#16A34A]/20 text-[#16A34A] flex items-center justify-center text-[10px]">4</span>
-                    <span>Attach .exe binaries to GitHub Release tagged v{appVersion}-latest</span>
+                    <span>Attach .exe binaries & SHA256SUMS to GitHub Release tagged v{appVersion}</span>
                   </div>
                 </div>
 
@@ -350,7 +365,7 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
                   <a
                     href={actionsUrl}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="bg-[#20252D] hover:bg-[#282F3A] text-[#EA580C] hover:text-[#F97316] px-3 py-1.5 rounded flex items-center gap-1.5 transition-colors font-medium cursor-pointer"
                   >
                     <span>View GitHub Actions</span>

@@ -157,6 +157,9 @@ export interface QueueItem {
   targetFolder?: string;
   downloadUrl?: string;
   sourceMod?: Mod;
+  guid?: string;
+  archiveFilePath?: string;
+  extraMeta?: Partial<InstalledMod>;
 }
 
 export interface ModProfile {
@@ -517,6 +520,7 @@ export interface DesktopInstallModResult {
   kind?: ModKind;
   serverPath?: string;
   clientPath?: string;
+  clientPaths?: string[];
 }
 
 export interface DesktopUninstallModParams {
@@ -588,6 +592,7 @@ export interface DesktopBridgeAPI {
   showItemInFolder?: (targetPath: string) => Promise<boolean>;
   openExternal?: (url: string) => Promise<boolean>;
   installMod?: (params: DesktopInstallModParams) => Promise<DesktopInstallModResult>;
+  cancelInstall?: (queueId: string) => Promise<{ success: boolean; cancelled?: boolean }>;
   onInstallProgress?: (callback: (data: DesktopInstallProgressEvent) => void) => () => void;
   uninstallMod?: (params: DesktopUninstallModParams) => Promise<any>;
   uninstallAllMods?: (params: { sptDirectory: string }) => Promise<any>;
@@ -596,7 +601,11 @@ export interface DesktopBridgeAPI {
     sptDirectory: string;
     preferredServerModPath?: string;
   }) => Promise<Partial<InstalledMod>[]>;
-  saveModConfigFile?: (params: { sptDirectory: string; relativePath: string; content: string }) => Promise<void>;
+  saveModConfigFile?: (params: {
+    sptDirectory: string;
+    relativePath: string;
+    content: string;
+  }) => Promise<{ success: boolean; savedPath?: string; error?: string } | void>;
   relinkVfsProfile?: (params: {
     sptDirectory: string;
     enabledModIds: string[];

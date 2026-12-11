@@ -59,6 +59,13 @@ function resolveDefaultAppIcon() {
   return candidates.find((c) => fs.existsSync(c)) || null;
 }
 
+const {
+  ALLOWED_IMAGE_DOMAINS,
+  isPrivateOrLoopbackHost,
+  isAllowedImageUrl,
+  isSpModHost,
+} = require('./securityHelpers.cjs');
+
 function isAllowedExternalUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return false;
   try {
@@ -131,7 +138,7 @@ function createWindow() {
     minWidth: 1080,
     minHeight: 680,
     backgroundColor: '#121418',
-    title: `Blacksite Mod Manager - v${pkg.version || '2.1.0'}`,
+    title: `Blacksite Mod Manager - v${pkg.version || '2.1.1'}`,
     icon: windowIcon,
     frame: false, // Frameless window - removes duplicate OS titlebar
     autoHideMenuBar: true,
@@ -180,8 +187,22 @@ function createWindow() {
   });
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    const appOrigin = mainWindow ? mainWindow.webContents.getURL() : '';
-    if (appOrigin && !url.startsWith(appOrigin)) {
+    const appUrl = mainWindow ? mainWindow.webContents.getURL() : '';
+    let isSameApp = false;
+    if (appUrl && url) {
+      try {
+        const currentParsed = new URL(appUrl);
+        const targetParsed = new URL(url);
+        if (currentParsed.protocol === 'file:' && targetParsed.protocol === 'file:') {
+          isSameApp = currentParsed.pathname === targetParsed.pathname;
+        } else {
+          isSameApp = currentParsed.origin === targetParsed.origin;
+        }
+      } catch (_) {
+        isSameApp = false;
+      }
+    }
+    if (!isSameApp) {
       event.preventDefault();
       if (isAllowedExternalUrl(url)) {
         shell.openExternal(url);
@@ -266,7 +287,7 @@ if (!singleInstanceLock) {
 
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       const responseHeaders = { ...details.responseHeaders };
-      if (details.url.includes('sp-mod.com')) {
+      if (isSpModHost(details.url)) {
         responseHeaders['Access-Control-Allow-Origin'] = ['*'];
       }
       if (details.resourceType === 'mainFrame' || details.url.startsWith('file://') || details.url.startsWith('http://localhost')) {
@@ -290,10 +311,10 @@ if (!singleInstanceLock) {
       }
     } catch (_) {}
 
-    // Hard failsafe timer so the process can never hang in Task Manager
+    // Hard failsafe timer so the process can never hang in Task Manager while allowing SPT profile flush
     const hardExitTimer = setTimeout(() => {
       process.exit(0);
-    }, 2800);
+    }, 5200);
     if (typeof hardExitTimer.unref === 'function') {
       hardExitTimer.unref();
     }
@@ -302,8 +323,8 @@ if (!singleInstanceLock) {
       const status = sptLauncher.getSptStatus();
       if (status && status.isRunning) {
         await Promise.race([
-          sptLauncher.stopSptServer(null, 2000),
-          new Promise((r) => setTimeout(r, 2200)),
+          sptLauncher.stopSptServer(null, 4000),
+          new Promise((r) => setTimeout(r, 4500)),
         ]);
       }
     } catch (_) {}
@@ -567,20 +588,26 @@ if (!singleInstanceLock) {
     }
   });
 
-  // Safe fallback to fetch Forge image via Node and return Base64 data URL
+  // Safe fallback to fetch Forge/GitHub image via Node and return Base64 data URL (strict host allowlist)
   registerSafeIpcHandler('forge:fetch-image-data-url', async (_event, imageUrl) => {
-    if (!isAllowedExternalUrl(imageUrl)) return null;
+    if (!isAllowedImageUrl(imageUrl)) {
+      console.warn(`[Security] Blocked image fetch from disallowed host: ${String(imageUrl)}`);
+      return null;
+    }
     try {
       const parsed = new URL(imageUrl.trim());
-      if (parsed.protocol !== 'https:') return null;
+      const reqHeaders = {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+      };
+      if (isSpModHost(parsed.toString())) {
+        reqHeaders['Referer'] = 'https://sp-mod.com/';
+      }
 
       const response = await fetch(parsed.toString(), {
-        headers: {
-          'Referer': 'https://sp-mod.com/',
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-        },
+        headers: reqHeaders,
+        redirect: 'manual',
       });
 
       if (!response.ok) {
@@ -614,13 +641,34 @@ if (!singleInstanceLock) {
     return true;
   });
 
+  const activeInstallControllers = new Map();
+
+  registerSafeIpcHandler('mod:cancel-install', async (_event, queueId) => {
+    if (!queueId || typeof queueId !== 'string') return { success: false };
+    const controller = activeInstallControllers.get(queueId);
+    if (controller) {
+      try {
+        controller.abort();
+      } catch (_) {}
+      activeInstallControllers.delete(queueId);
+      return { success: true, cancelled: true };
+    }
+    return { success: true, cancelled: false };
+  });
+
   registerSafeIpcHandler('mod:install', async (event, params) => {
+    let controller = null;
     try {
       assertPlainObject(params, 'mod:install params');
       const sptDirectory = assertNonEmptyString(params.sptDirectory, 'sptDirectory');
       const modName = assertNonEmptyString(params.modName || 'Mod', 'modName', 512);
       if (params.downloadUrl !== undefined && params.downloadUrl !== null && params.downloadUrl !== '') {
         assertNonEmptyString(params.downloadUrl, 'downloadUrl', 4096);
+      }
+
+      controller = new AbortController();
+      if (params.queueId && typeof params.queueId === 'string') {
+        activeInstallControllers.set(params.queueId, controller);
       }
 
       const sender = event.sender;
@@ -638,6 +686,7 @@ if (!singleInstanceLock) {
         ...params,
         sptDirectory,
         modName,
+        signal: controller.signal,
         onProgress,
       });
       return { success: true, ...result };
@@ -653,14 +702,17 @@ if (!singleInstanceLock) {
             : err.canManualExtract
             ? 'ERR_EXTRACTION_FAILED'
             : 'ERR_INSTALL_FAILED'),
-        stack: err.stack,
         statusCode: err.statusCode || (err.code === 'ERR_NOT_FOUND_404' ? 404 : 500),
-        canManualExtract: Boolean(err.canManualExtract && err.code !== 'ERR_UNSAFE_ARCHIVE'),
+        canManualExtract: Boolean(err.canManualExtract && err.code !== 'ERR_UNSAFE_ARCHIVE' && err.code !== 'ERR_DOWNLOAD_ABORTED'),
         archivePath: err.archivePath || null,
         destinationDir: err.destinationDir || null,
         format: err.format || null,
         archiveSizeMb: err.archiveSizeMb || null,
       };
+    } finally {
+      if (params?.queueId && activeInstallControllers.get(params.queueId) === controller) {
+        activeInstallControllers.delete(params.queueId);
+      }
     }
   });
 
@@ -814,10 +866,12 @@ if (!singleInstanceLock) {
     }
   });
 
-  app.on('before-quit', () => {
-    try {
-      sptLauncher.stopSptServer();
-    } catch {}
+  app.on('before-quit', (e) => {
+    const status = sptLauncher.getSptStatus();
+    if (status && status.isRunning && !isShuttingDown) {
+      e.preventDefault();
+      gracefulShutdownAndExit();
+    }
   });
 
   createWindow();

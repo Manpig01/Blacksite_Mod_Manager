@@ -1,7 +1,8 @@
-import React from 'react';
-import { Download, ExternalLink, Layers, X } from 'lucide-react';
+import React, { useEffect } from 'react';
+import { AlertTriangle, CheckCircle2, Download, ExternalLink, Layers, X } from 'lucide-react';
 import { Addon, AddonVersion } from '../../types';
 import { AddonThumbnail } from '../AddonThumbnail';
+import { SafeHtmlContent } from '../../utils/safeHtmlRenderer';
 
 function formatBytes(bytes?: number | null): string {
   if (!bytes || bytes <= 0) return 'Unknown size';
@@ -25,11 +26,26 @@ export const AddonInspectModal: React.FC<AddonInspectModalProps> = ({
   onInstallVersion,
   onNavigateToMod,
 }) => {
+  useEffect(() => {
+    if (!addon) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [addon, onClose]);
+
   if (!addon) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="bg-[#181B20] border border-[#23272E] rounded-xl w-full max-w-2xl max-h-[85vh] shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-150">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-150"
+      onClick={onClose}
+    >
+      <div
+        className="bg-[#181B20] border border-[#23272E] rounded-xl w-full max-w-2xl max-h-[85vh] shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="px-5 py-4 border-b border-[#23272E] flex items-center justify-between bg-[#1C2026]">
           <div className="flex items-center gap-3">
@@ -63,10 +79,18 @@ export const AddonInspectModal: React.FC<AddonInspectModalProps> = ({
                   <div className="font-semibold text-[#E8EAEE]">
                     Parent Mod: {addon.mod.name}
                   </div>
-                  <div className="text-[11px] text-[#9AA3AF]">
-                    {parentInstalled
-                      ? '✓ Base mod is currently installed in your loadout'
-                      : '⚠️ Base mod is not installed. You will be prompted to install it together.'}
+                  <div className="text-[11px] text-[#9AA3AF] flex items-center gap-1.5 mt-0.5">
+                    {parentInstalled ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span>Base mod is currently installed in your loadout</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>Base mod is not installed. You will be prompted to install it together.</span>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -90,11 +114,9 @@ export const AddonInspectModal: React.FC<AddonInspectModalProps> = ({
           {/* Description */}
           <div>
             <h4 className="font-bold text-[#E8EAEE] uppercase tracking-wider text-[11px] mb-1.5">Description</h4>
-            <div
-              className="p-3 rounded bg-[#121418] border border-[#23272E] text-[#9AA3AF] leading-relaxed max-h-48 overflow-y-auto prose prose-invert prose-xs"
-              dangerouslySetInnerHTML={{
-                __html: addon.description || addon.teaser || 'No detailed description provided.',
-              }}
+            <SafeHtmlContent
+              html={addon.description || addon.teaser || 'No detailed description provided.'}
+              className="p-3 rounded bg-[#121418] border border-[#23272E] text-[#9AA3AF] leading-relaxed max-h-48 overflow-y-auto"
             />
           </div>
 

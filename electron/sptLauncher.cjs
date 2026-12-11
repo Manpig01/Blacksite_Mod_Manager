@@ -9,6 +9,7 @@ const ANSI_ESCAPE_REGEX = /[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)
 let activeServerProcess = null;
 let activeServerPid = null;
 let hasLaunchedClientThisSession = false;
+let isLaunchingServer = false;
 
 /**
  * Polls the SPT local HTTPS loopback endpoint (https://127.0.0.1:6969/launcher/ping)
@@ -168,16 +169,23 @@ async function launchSptSequence({
     );
   }
 
-  // If server is already running, just trigger launcher if needed
-  if (activeServerProcess && activeServerPid) {
+  // Wait for any in-flight stop operation to finish so port 6969 is released first
+  if (stoppingPromise) {
+    await stoppingPromise;
+  }
+
+  // If server is already running or actively starting, just trigger launcher if needed
+  if ((activeServerProcess && activeServerPid) || isLaunchingServer) {
     if (onLog) {
       onLog({
-        text: `[Blacksite Launcher] SPT.Server is already running (PID: ${activeServerPid}). Triggering launcher...`,
+        text: `[Blacksite Launcher] SPT.Server is already running (PID: ${activeServerPid || 'starting'}). Triggering launcher...`,
         level: 'info',
         timestamp: new Date().toLocaleTimeString(),
       });
     }
-    launchClient(sptDirectory, onLog, onClientLaunched);
+    if (activeServerPid) {
+      launchClient(sptDirectory, onLog, onClientLaunched);
+    }
     return {
       success: true,
       alreadyRunning: true,
@@ -186,6 +194,7 @@ async function launchSptSequence({
     };
   }
 
+  isLaunchingServer = true;
   hasLaunchedClientThisSession = false;
   const serverName = path.basename(serverExe);
   const serverCwd = path.dirname(serverExe);
@@ -218,6 +227,7 @@ async function launchSptSequence({
 
     activeServerProcess = serverProc;
     activeServerPid = serverProc.pid;
+    isLaunchingServer = false;
 
     const readyRegex = /(server is ready|happy hunting|happy playing|started webserver|listening on|server started|started.*server|127\.0\.0\.1:6969)/i;
 
@@ -275,6 +285,7 @@ async function launchSptSequence({
       }
       activeServerProcess = null;
       activeServerPid = null;
+      isLaunchingServer = false;
       if (onServerExit) {
         onServerExit({ code: -1, error: err.message });
       }
@@ -290,6 +301,7 @@ async function launchSptSequence({
       }
       activeServerProcess = null;
       activeServerPid = null;
+      isLaunchingServer = false;
       hasLaunchedClientThisSession = false;
       if (onServerExit) {
         onServerExit({ code, signal });
@@ -304,6 +316,7 @@ async function launchSptSequence({
   } catch (spawnErr) {
     activeServerProcess = null;
     activeServerPid = null;
+    isLaunchingServer = false;
     throw spawnErr;
   }
 }
@@ -353,6 +366,12 @@ async function stopSptServer(onLog, gracePeriodMs = 5000) {
       resolve({ success: true });
     };
 
+    // If the process already exited before stop was called, resolve cleanly right away
+    if (!proc || proc.exitCode !== null || proc.signalCode !== null) {
+      finish('[Blacksite Launcher] SPT Server had already exited.');
+      return;
+    }
+
     // Watchdog fallback timer
     const forceKillTimer = setTimeout(() => {
       if (proc && pid) {
@@ -400,6 +419,8 @@ async function stopSptServer(onLog, gracePeriodMs = 5000) {
       } catch (_) {}
     }
   });
+
+  return stoppingPromise;
 }
 
 function getSptStatus() {
@@ -410,10 +431,21 @@ function getSptStatus() {
   };
 }
 
+/**
+ * Test helper: allows unit tests to attach a controlled child process without spawning SPT.Server.exe
+ */
+function _setActiveProcessForTesting(proc) {
+  activeServerProcess = proc || null;
+  activeServerPid = proc ? proc.pid || null : null;
+  isLaunchingServer = false;
+  stoppingPromise = null;
+}
+
 module.exports = {
   launchSptSequence,
   stopSptServer,
   getSptStatus,
   findServerExecutable,
   findLauncherExecutable,
+  _setActiveProcessForTesting,
 };

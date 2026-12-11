@@ -143,7 +143,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </option>
               ))}
               <option value="__new__">+ New Profile...</option>
-              <option value="__manage__">⚡ Manage & Compare Profiles...</option>
+              <option value="__manage__">Manage & Compare Profiles...</option>
             </select>
           </div>
         </div>
@@ -234,7 +234,7 @@ export const Header: React.FC<HeaderProps> = ({
           ) : (
             <>
               <Play className={`w-3.5 h-3.5 fill-current ${isLaunching ? 'animate-pulse' : ''}`} />
-              <span>{isLaunching ? 'Launching SPT...' : '🚀 Launch SPT'}</span>
+              <span>{isLaunching ? 'Launching SPT...' : 'Launch SPT'}</span>
             </>
           )}
         </button>

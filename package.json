@@ -3,7 +3,7 @@
   "description": "Next-generation mod manager and server orchestrator for Single Player Tarkov",
   "author": "Blacksite Development Team",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.1.1",
   "repository": {
     "type": "git",
     "url": "https://github.com/Manpig01/Blacksite_Mod_Manager.git"

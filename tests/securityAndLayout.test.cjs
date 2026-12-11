@@ -396,4 +396,302 @@ test('toggleModDisable enforces assertSafeSptTarget and safely renames mod folde
   assert.equal(escapeRes.serverPath, '../../outside-payload');
 });
 
+// =========================================================================
+// Expanded v2.1.1 Regression Suite
+// =========================================================================
+
+const { EventEmitter } = require('node:events');
+const vm = require('node:vm');
+const ts = require('typescript');
+const sptLauncher = require('../electron/sptLauncher.cjs');
+const { isAllowedImageUrl, isSpModHost, isPrivateOrLoopbackHost } = require('../electron/securityHelpers.cjs');
+
+function loadTsModule(relPath, customRequireMap = {}) {
+  const fullPath = path.join(__dirname, '..', relPath);
+  const source = fs.readFileSync(fullPath, 'utf8');
+  const transpiled = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.React,
+      esModuleInterop: true,
+    },
+    fileName: fullPath,
+  });
+  const mod = { exports: {} };
+  const localRequire = (specifier) => {
+    if (Object.prototype.hasOwnProperty.call(customRequireMap, specifier)) {
+      return customRequireMap[specifier];
+    }
+    if (specifier.startsWith('.')) {
+      const resolvedBase = path.resolve(path.dirname(fullPath), specifier);
+      for (const ext of ['.ts', '.tsx', '.js', '.cjs']) {
+        if (fs.existsSync(resolvedBase + ext)) {
+          return loadTsModule(path.relative(path.join(__dirname, '..'), resolvedBase + ext), customRequireMap);
+        }
+      }
+    }
+    return require(specifier);
+  };
+  const fn = vm.runInThisContext(`(function(exports, require, module, __filename, __dirname) { ${transpiled.outputText}\n})`, {
+    filename: fullPath,
+  });
+  fn(mod.exports, localRequire, mod, fullPath, path.dirname(fullPath));
+  return mod.exports;
+}
+
+test('stopSptServer returns a real Promise that resolves on exit, deduplicates concurrent calls, and handles exited processes', async () => {
+  // 1. Live mock child process that exits shortly after kill
+  let killCalls = 0;
+  const fakeProc = new EventEmitter();
+  fakeProc.pid = 999999;
+  fakeProc.exitCode = null;
+  fakeProc.signalCode = null;
+  fakeProc.kill = () => {
+    killCalls += 1;
+    setTimeout(() => {
+      fakeProc.exitCode = 0;
+      fakeProc.emit('exit', 0, null);
+    }, 30);
+    return true;
+  };
+
+  sptLauncher._setActiveProcessForTesting(fakeProc);
+
+  const p1 = sptLauncher.stopSptServer(null, 500);
+  const p2 = sptLauncher.stopSptServer(null, 500);
+  assert.ok(p1 instanceof Promise, 'stopSptServer must return a Promise');
+
+  const [res1, res2] = await Promise.all([p1, p2]);
+  assert.equal(res1.success, true);
+  assert.equal(res2.success, true);
+  assert.equal(killCalls, 1, 'Concurrent stopSptServer calls must deduplicate and only terminate once');
+  assert.equal(sptLauncher.getSptStatus().isRunning, false);
+
+  // 2. Already-exited process resolves immediately without hanging
+  const exitedProc = new EventEmitter();
+  exitedProc.pid = 999998;
+  exitedProc.exitCode = 0;
+  exitedProc.signalCode = null;
+  exitedProc.kill = () => false;
+
+  sptLauncher._setActiveProcessForTesting(exitedProc);
+  const resExited = await sptLauncher.stopSptServer(null, 500);
+  assert.equal(resExited.success, true);
+  assert.equal(sptLauncher.getSptStatus().isRunning, false);
+});
+
+test('streamDownloadToFile rejects cleanly on premature HTTP disconnect without ReferenceError and cleans partial file', async (t) => {
+  const tmpRoot = makeTempDir('blacksite-trunc-');
+  t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+
+  const server = http.createServer((req, res) => {
+    // Advertise 50KB but abruptly destroy socket after 1KB
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': '51200',
+    });
+    res.write(Buffer.alloc(1024, 0x55));
+    setTimeout(() => {
+      res.socket?.destroy();
+    }, 20);
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const destFile = path.join(tmpRoot, 'truncated.zip');
+
+  let caughtErr = null;
+  try {
+    await streamDownloadToFile(`http://127.0.0.1:${port}/truncated.zip`, destFile, null, 0, {
+      allowInsecureHttp: true,
+    });
+  } catch (err) {
+    caughtErr = err;
+  }
+
+  assert.ok(caughtErr, 'Truncated download must reject');
+  assert.notEqual(caughtErr.name, 'ReferenceError', 'Must never crash with ReferenceError');
+  assert.ok(
+    caughtErr.code === 'ERR_STREAM_TRUNCATED' ||
+      /truncated|premature|aborted|closed|terminated/i.test(caughtErr.message),
+    `Expected truncation/disconnect error, got: ${caughtErr.code} / ${caughtErr.message}`
+  );
+  assert.equal(fs.existsSync(destFile), false, 'Truncated partial file must be cleaned up');
+});
+
+test('streamDownloadToFile aborts cleanly with ERR_DOWNLOAD_ABORTED when AbortSignal fires', async (t) => {
+  const tmpRoot = makeTempDir('blacksite-abort-');
+  t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': '1048576',
+    });
+    const timer = setInterval(() => {
+      if (!res.destroyed) {
+        res.write(Buffer.alloc(4096, 0x41));
+      }
+    }, 25);
+    req.on('close', () => clearInterval(timer));
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const destFile = path.join(tmpRoot, 'aborted.zip');
+  const controller = new AbortController();
+
+  setTimeout(() => controller.abort(), 60);
+
+  let caughtErr = null;
+  try {
+    await streamDownloadToFile(`http://127.0.0.1:${port}/slow.zip`, destFile, null, 0, {
+      allowInsecureHttp: true,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    caughtErr = err;
+  }
+
+  assert.ok(caughtErr, 'Aborted download must reject');
+  assert.equal(caughtErr.code, 'ERR_DOWNLOAD_ABORTED');
+  assert.equal(fs.existsSync(destFile), false, 'Aborted partial download must be cleaned up');
+});
+
+test('URL and host allowlist helpers block loopback, private, metadata, HTTP, and spoofed hosts', () => {
+  assert.equal(isAllowedImageUrl('https://files.sp-mod.com/mods/123.png'), true);
+  assert.equal(isAllowedImageUrl('https://sp-mod.com/images/banner.webp'), true);
+  assert.equal(isAllowedImageUrl('https://raw.githubusercontent.com/Manpig01/Blacksite_Mod_Manager/main/public/emblem.png'), true);
+  assert.equal(isAllowedImageUrl('https://hub.sp-tarkov.com/thumb.png'), true);
+
+  // Blocked hosts and protocols
+  assert.equal(isAllowedImageUrl('http://files.sp-mod.com/mods/123.png'), false);
+  assert.equal(isAllowedImageUrl('https://127.0.0.1/secret.png'), false);
+  assert.equal(isAllowedImageUrl('https://169.254.169.254/latest/meta-data/'), false);
+  assert.equal(isAllowedImageUrl('https://10.0.0.1/internal.png'), false);
+  assert.equal(isAllowedImageUrl('https://192.168.1.1/router.png'), false);
+  assert.equal(isAllowedImageUrl('https://localhost:6969/api'), false);
+  assert.equal(isAllowedImageUrl('https://evil.com/?ref=sp-mod.com'), false);
+  assert.equal(isAllowedImageUrl('https://sp-mod.com.evil.org/phish.png'), false);
+  assert.equal(isAllowedImageUrl('file:///C:/Windows/win.ini'), false);
+
+  assert.equal(isSpModHost('https://sp-mod.com/api/v0/mods'), true);
+  assert.equal(isSpModHost('https://files.sp-mod.com/a.zip'), true);
+  assert.equal(isSpModHost('https://evil.com/sp-mod.com'), false);
+  assert.equal(isSpModHost('https://not-sp-mod.com/a.zip'), false);
+  assert.equal(isPrivateOrLoopbackHost('172.16.0.5'), true);
+  assert.equal(isPrivateOrLoopbackHost('fd00::1'), true);
+  assert.equal(isPrivateOrLoopbackHost('files.sp-mod.com'), false);
+});
+
+test('Topological load order places prerequisites before consumers and avoids subfolder DLL false collisions', () => {
+  const { conflictResolver } = loadTsModule('src/services/conflictResolver.ts');
+
+  const mods = [
+    {
+      id: 'mod-consumer',
+      name: 'Consumer Mod',
+      version: '1.0.0',
+      author: 'Tester',
+      kind: 'Client',
+      installDate: '2026-12-10',
+      clientPath: 'BepInEx/plugins/SubA/Shared.dll',
+      isDisabled: false,
+      dependencies: ['mod-core'],
+      configFiles: [],
+    },
+    {
+      id: 'mod-core',
+      name: 'Core Prerequisite',
+      version: '2.0.0',
+      author: 'Tester',
+      kind: 'Client',
+      installDate: '2026-12-10',
+      clientPath: 'BepInEx/plugins/Shared.dll',
+      isDisabled: false,
+      dependencies: [],
+      configFiles: [],
+    },
+  ];
+
+  const report = conflictResolver.analyzeLoadout(mods, []);
+  assert.equal(report.hasCycle, false);
+  const coreIdx = report.topologicalLoadOrder.indexOf('mod-core');
+  const consumerIdx = report.topologicalLoadOrder.indexOf('mod-consumer');
+  assert.ok(coreIdx >= 0 && consumerIdx >= 0, 'Both mods must appear in topologicalLoadOrder');
+  assert.ok(coreIdx < consumerIdx, `Prerequisite mod-core (${coreIdx}) must load before mod-consumer (${consumerIdx})`);
+
+  // Subfolder path BepInEx/plugins/SubA/Shared.dll must NOT falsely collide with BepInEx/plugins/Shared.dll
+  const binaryCollisions = report.collisions.filter((c) => c.type === 'CRITICAL_BINARY');
+  assert.equal(binaryCollisions.length, 0, 'Distinct BepInEx plugin subpaths must not trigger false DLL collision');
+});
+
+test('Version utilities enforce strict 3-part SPT matching and accurate semver ordering', () => {
+  const { isSptVersionCompatible, compareVersionsDesc } = loadTsModule('src/utils/versionUtils.ts');
+
+  assert.equal(isSptVersionCompatible('4.1.0', '4.1.6'), false, 'Exact 4.1.0 constraint must not match 4.1.6');
+  assert.equal(isSptVersionCompatible('4.1.6', '4.1.6'), true);
+  assert.equal(isSptVersionCompatible('~4.1.0', '4.1.6'), true);
+  assert.equal(isSptVersionCompatible('^4.0.0', '4.1.6'), true);
+  assert.equal(isSptVersionCompatible('3.11.4', '4.1.6'), false);
+
+  // compareVersionsDesc: negative when first is newer than second
+  assert.ok(compareVersionsDesc('2.1.1', '2.1.0') < 0, '2.1.1 should sort before 2.1.0');
+  assert.ok(compareVersionsDesc('2.1.0', '2.1.1') > 0, '2.1.0 should sort after 2.1.1 (no downgrade)');
+  assert.equal(compareVersionsDesc('1.10.0', '1.2.0') < 0, true, '1.10.0 must be newer than 1.2.0');
+});
+
+test('Safe HTML description sanitizer strips scripts, iframes, event handlers, and unsafe URLs', () => {
+  const { sanitizeHtmlToPlainText, isSafeHttpUrl } = loadTsModule('src/utils/safeHtmlRenderer.tsx', {
+    react: {
+      useMemo: (fn) => fn(),
+      createElement: () => null,
+      Fragment: Symbol('Fragment'),
+    },
+  });
+
+  const malicious = '<p>Hello <strong>World</strong></p><script>alert(1)</script><iframe src="https://evil.com"></iframe><img src=x onerror="steal()">';
+  const cleaned = sanitizeHtmlToPlainText(malicious);
+  assert.ok(cleaned.includes('Hello World'));
+  assert.equal(cleaned.includes('alert(1)'), false);
+  assert.equal(cleaned.includes('<script'), false);
+  assert.equal(cleaned.includes('<iframe'), false);
+  assert.equal(cleaned.includes('onerror'), false);
+
+  assert.equal(isSafeHttpUrl('https://sp-mod.com/mod/1'), 'https://sp-mod.com/mod/1');
+  assert.equal(isSafeHttpUrl('javascript:alert(1)'), null);
+  assert.equal(isSafeHttpUrl('data:text/html,<script>alert(1)</script>'), null);
+});
+
+test('Version metadata, preload IPC contract, and GitHub workflows stay aligned at v2.1.1', () => {
+  const root = path.join(__dirname, '..');
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const preloadSrc = fs.readFileSync(path.join(root, 'electron', 'preload.cjs'), 'utf8');
+  const buildYml = fs.readFileSync(path.join(root, '.github', 'workflows', 'build.yml'), 'utf8');
+  const releaseYml = fs.readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf8');
+
+  assert.equal(pkg.version, '2.1.1');
+  assert.ok(indexHtml.includes(`<title>Blacksite Mod Manager - v${pkg.version}</title>`));
+  assert.ok(indexHtml.includes(`content="Blacksite Mod Manager - v${pkg.version}"`));
+
+  // Preload forwards options on inspectSptDirectory and exposes cancelInstall
+  assert.ok(preloadSrc.includes('inspectSptDirectory: (targetPath, options)'));
+  assert.ok(preloadSrc.includes('cancelInstall: (queueId)'));
+
+  // CI build.yml must not race release.yml on v* tags and must run npm test
+  assert.equal(buildYml.includes("tags:\n      - 'v*'"), false, 'build.yml must not trigger on v* tags');
+  assert.ok(buildYml.includes('npm test'));
+
+  // Release workflow must use dynamic package version, run npm test, and pass --publish never
+  assert.ok(releaseYml.includes('npm test'));
+  assert.ok(releaseYml.includes('--publish never'));
+  assert.ok(releaseYml.includes(`default: 'v${pkg.version}'`));
+  assert.equal(releaseYml.includes('Remove-Item package-lock.json'), false, 'release.yml must not delete package-lock.json');
+});
+
+
 

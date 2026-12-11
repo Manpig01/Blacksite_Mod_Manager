@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { getDesktopBridge } from '../services/desktopBridgeService';
 import { ShowToastFn } from './useToastQueue';
 
@@ -22,6 +22,21 @@ export function useSptProcessMonitor(
   const [serverStatus, setServerStatus] = useState<'idle' | 'starting' | 'ready' | 'stopped' | 'error'>('idle');
   const [clientStatus, setClientStatus] = useState<'idle' | 'waiting' | 'launched'>('idle');
   const [launcherName, setLauncherName] = useState<string>('SPT.Launcher.exe');
+  const simTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const isStartingRef = useRef<boolean>(false);
+
+  const clearSimTimeouts = useCallback(() => {
+    for (const timer of simTimeoutsRef.current) {
+      clearTimeout(timer);
+    }
+    simTimeoutsRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearSimTimeouts();
+    };
+  }, [clearSimTimeouts]);
 
   const appendLogs = useCallback((entries: SptProcessLogItem[]) => {
     setLogs((prev) => {
@@ -100,6 +115,12 @@ export function useSptProcessMonitor(
   }, [appendLogs, onServerStatusChange, onShowToast]);
 
   const startSequence = useCallback(async () => {
+    if (isStartingRef.current || isRunning || serverStatus === 'starting') {
+      return;
+    }
+
+    isStartingRef.current = true;
+    clearSimTimeouts();
     const bridge = getDesktopBridge();
 
     setIsRunning(true);
@@ -154,12 +175,14 @@ export function useSptProcessMonitor(
           },
         ]);
         onShowToast('Launch Failed', message, 'error');
+      } finally {
+        isStartingRef.current = false;
       }
       return;
     }
 
     // Web Fallback Simulation (for preview environments without native Electron child_process)
-    setTimeout(() => {
+    const t1 = setTimeout(() => {
       appendLogs([
         {
           id: `sim-${Date.now()}-1`,
@@ -176,7 +199,7 @@ export function useSptProcessMonitor(
       ]);
     }, 1000);
 
-    setTimeout(() => {
+    const t2 = setTimeout(() => {
       appendLogs([
         {
           id: `sim-${Date.now()}-3`,
@@ -187,8 +210,9 @@ export function useSptProcessMonitor(
       ]);
       setServerStatus('ready');
       onServerStatusChange?.(true);
+      isStartingRef.current = false;
 
-      setTimeout(() => {
+      const t3 = setTimeout(() => {
         appendLogs([
           {
             id: `sim-${Date.now()}-4`,
@@ -206,10 +230,15 @@ export function useSptProcessMonitor(
         setClientStatus('launched');
         onShowToast('SPT Launched', 'SPT Server is running and SPT.Launcher.exe has been launched.', 'success');
       }, 650);
+      simTimeoutsRef.current.push(t3);
     }, 2100);
-  }, [appendLogs, onServerStatusChange, onShowToast, sptDirectory, sptVersion]);
+
+    simTimeoutsRef.current.push(t1, t2);
+  }, [appendLogs, clearSimTimeouts, isRunning, onServerStatusChange, onShowToast, serverStatus, sptDirectory, sptVersion]);
 
   const stopServer = useCallback(async () => {
+    clearSimTimeouts();
+    isStartingRef.current = false;
     const bridge = getDesktopBridge();
 
     appendLogs([
@@ -231,6 +260,7 @@ export function useSptProcessMonitor(
 
     setIsRunning(false);
     setServerStatus('stopped');
+    setClientStatus('idle');
     onServerStatusChange?.(false);
 
     appendLogs([
@@ -242,13 +272,14 @@ export function useSptProcessMonitor(
       },
     ]);
     onShowToast('Server Stopped', 'SPT.Server.exe has been stopped.', 'info');
-  }, [appendLogs, onServerStatusChange, onShowToast]);
+  }, [appendLogs, clearSimTimeouts, onServerStatusChange, onShowToast]);
 
   const restartServer = useCallback(async () => {
     await stopServer();
-    setTimeout(() => {
+    const restartTimer = setTimeout(() => {
       startSequence();
-    }, 500);
+    }, 450);
+    simTimeoutsRef.current.push(restartTimer);
   }, [stopServer, startSequence]);
 
   const clearLogs = useCallback(() => {

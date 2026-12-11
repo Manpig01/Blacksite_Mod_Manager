@@ -27,6 +27,7 @@ import {
   MissingPrerequisite,
   FileCollisionType,
 } from '../types';
+import { APP_VERSION } from '../constants/appVersion';
 
 interface ConflictMatrixTabProps {
   installedMods: InstalledMod[];
@@ -110,7 +111,7 @@ export const ConflictMatrixTab: React.FC<ConflictMatrixTabProps> = ({
 
   const handleExportDiagnostics = () => {
     const data = {
-      matrixVersion: '2.1.0-phase3',
+      matrixVersion: `${APP_VERSION}`,
       timestamp: conflictReport.timestamp,
       summary: {
         totalIssues: conflictReport.totalIssuesCount,

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Addon,
   AddonVersion,
@@ -36,9 +36,21 @@ export function useInstallQueue({
   showToast,
 }: UseInstallQueueParams) {
   const [queue, setQueue] = useState<QueueItem[]>([]);
+  const activeSimIntervalsRef = useRef<Map<string, ReturnType<typeof setInterval>>>(new Map());
   const [selectedModForVersions, setSelectedModForVersions] = useState<Mod | null>(null);
   const [versionRecoveryNotice, setVersionRecoveryNotice] = useState<string | null>(null);
   const [manualExtractInfo, setManualExtractInfo] = useState<ManualExtractInfo | null>(null);
+
+  // Clean up any active browser simulation intervals on unmount
+  useEffect(() => {
+    const intervals = activeSimIntervalsRef.current;
+    return () => {
+      for (const timer of intervals.values()) {
+        clearInterval(timer);
+      }
+      intervals.clear();
+    };
+  }, []);
 
   const [dependencyModalState, setDependencyModalState] = useState<{
     isOpen: boolean;
@@ -129,7 +141,6 @@ export function useInstallQueue({
         imageCacheService.fetchAndCache(thumbnail).catch(() => {});
       }
 
-      const totalBytes = 12 * 1024 * 1024;
       const newQueueItem: QueueItem = {
         id: queueId,
         modId: modId || Date.now(),
@@ -138,13 +149,16 @@ export function useInstallQueue({
         version,
         thumbnail,
         status: 'downloading',
-        progressPercent: 10,
-        bytesReceived: 1000000,
-        totalBytes,
-        downloadSpeed: 'Initiating...',
+        progressPercent: 0,
+        bytesReceived: 0,
+        totalBytes: 0,
+        downloadSpeed: 'Connecting...',
         archiveName: archiveFileName || `${targetGuid}-${version}.archive`,
         downloadUrl,
         sourceMod,
+        guid: targetGuid,
+        archiveFilePath,
+        extraMeta,
       };
 
       setQueue((prev) => [newQueueItem, ...prev]);
@@ -216,25 +230,34 @@ export function useInstallQueue({
 
           setInstalledMods((prev) => {
             const existingIdx = prev.findIndex((m) => m.id === targetGuid);
+            const existing = existingIdx >= 0 ? prev[existingIdx] : undefined;
             const newInstalledMod: InstalledMod = {
               id: targetGuid,
-              modId,
+              modId: modId ?? existing?.modId,
               name: modName,
-              author: author && author !== 'Forge Dependency' ? author : extraMeta?.author || 'Community Author',
+              author:
+                author && author !== 'Forge Dependency'
+                  ? author
+                  : extraMeta?.author || existing?.author || 'Community Author',
               version,
               kind: resolvedKind,
-              thumbnail: thumbnail || extraMeta?.thumbnail,
-              categoryTitle: extraMeta?.categoryTitle || (isServer ? 'Overhauls' : 'Tools'),
-              teaser: extraMeta?.teaser,
+              thumbnail: thumbnail || extraMeta?.thumbnail || existing?.thumbnail,
+              categoryTitle:
+                extraMeta?.categoryTitle || existing?.categoryTitle || (isServer ? 'Overhauls' : 'Tools'),
+              teaser: extraMeta?.teaser || existing?.teaser,
               sptVersion: extraMeta?.sptVersion || settings.sptVersion,
-              fikaCompatibility: extraMeta?.fikaCompatibility ?? true,
+              fikaCompatibility: extraMeta?.fikaCompatibility ?? existing?.fikaCompatibility ?? true,
               installDate: new Date().toISOString().split('T')[0],
               serverPath: installResult.serverPath || undefined,
               clientPath: installResult.clientPath || undefined,
+              clientPaths: installResult.clientPaths || undefined,
               isDisabled: false,
               hasUpdate: false,
               latestVersion: version,
-              configFiles: [],
+              loadOrder: existing?.loadOrder,
+              tags: existing?.tags ?? [],
+              dependencies: extraMeta?.dependencies ?? existing?.dependencies ?? [],
+              configFiles: existing?.configFiles ?? [],
             };
 
             if (existingIdx >= 0) {
@@ -259,6 +282,18 @@ export function useInstallQueue({
             archivePath?: string;
             format?: string;
           };
+
+          if (
+            err.code === 'ERR_DOWNLOAD_ABORTED' ||
+            err.name === 'AbortError' ||
+            err.message?.toLowerCase().includes('cancelled by user')
+          ) {
+            setQueue((prev) => prev.filter((item) => item.id !== queueId));
+            setStatusText('Ready');
+            showToast('Download Cancelled', `Cancelled installation of ${modName} v${version}.`, 'info');
+            return false;
+          }
+
           console.error('Desktop install error:', err);
           errorLogService.logError(
             'Installer',
@@ -347,7 +382,8 @@ export function useInstallQueue({
       // Web Fallback Simulation
       return new Promise<boolean>((resolve) => {
         const perfMode = settings.extractionPerformanceMode || 'balanced';
-        let currentPercent = 15;
+        const simulatedTotalBytes = 12 * 1024 * 1024;
+        let currentPercent = 0;
 
         const tickMs = perfMode === 'turbo' ? 140 : perfMode === 'smooth' ? 320 : 220;
         const speedBase = perfMode === 'turbo' ? 85 : perfMode === 'smooth' ? 14 : 32;
@@ -366,7 +402,8 @@ export function useInstallQueue({
                       ...item,
                       status: 'downloading',
                       progressPercent: currentPercent,
-                      bytesReceived: Math.floor((currentPercent / 100) * totalBytes),
+                      bytesReceived: Math.floor((currentPercent / 100) * simulatedTotalBytes),
+                      totalBytes: simulatedTotalBytes,
                       downloadSpeed: simulatedSpeed,
                     }
                   : item
@@ -411,6 +448,7 @@ export function useInstallQueue({
             setStatusText(`Routing ${modName} files to SPT...`);
           } else {
             clearInterval(interval);
+            activeSimIntervalsRef.current.delete(queueId);
             setQueue((prev) =>
               prev.map((item) =>
                 item.id === queueId
@@ -442,29 +480,37 @@ export function useInstallQueue({
 
             setInstalledMods((prev) => {
               const existingIdx = prev.findIndex((m) => m.id === targetGuid);
+              const existing = existingIdx >= 0 ? prev[existingIdx] : undefined;
 
               // In browser preview (no desktop bridge), do not invent synthetic serverPath/clientPath values
               // since no files were extracted or verified on disk.
               const newInstalledMod: InstalledMod = {
                 id: targetGuid,
-                modId,
+                modId: modId ?? existing?.modId,
                 name: modName,
                 author:
-                  author && author !== 'Forge Dependency' ? author : extraMeta?.author || 'Community Author',
+                  author && author !== 'Forge Dependency'
+                    ? author
+                    : extraMeta?.author || existing?.author || 'Community Author',
                 version,
                 kind: inferredKind,
-                thumbnail: thumbnail || extraMeta?.thumbnail,
-                categoryTitle: extraMeta?.categoryTitle || (isServerMod ? 'Overhauls' : 'Tools'),
-                teaser: extraMeta?.teaser,
+                thumbnail: thumbnail || extraMeta?.thumbnail || existing?.thumbnail,
+                categoryTitle:
+                  extraMeta?.categoryTitle || existing?.categoryTitle || (isServerMod ? 'Overhauls' : 'Tools'),
+                teaser: extraMeta?.teaser || existing?.teaser,
                 sptVersion: extraMeta?.sptVersion || settings.sptVersion,
-                fikaCompatibility: extraMeta?.fikaCompatibility ?? true,
+                fikaCompatibility: extraMeta?.fikaCompatibility ?? existing?.fikaCompatibility ?? true,
                 installDate: new Date().toISOString().split('T')[0],
-                serverPath: extraMeta?.serverPath || undefined,
-                clientPath: extraMeta?.clientPath || undefined,
+                serverPath: extraMeta?.serverPath ?? existing?.serverPath ?? undefined,
+                clientPath: extraMeta?.clientPath ?? existing?.clientPath ?? undefined,
+                clientPaths: existing?.clientPaths,
                 isDisabled: false,
                 hasUpdate: false,
                 latestVersion: version,
-                configFiles: [],
+                loadOrder: existing?.loadOrder,
+                tags: existing?.tags ?? [],
+                dependencies: extraMeta?.dependencies ?? existing?.dependencies ?? [],
+                configFiles: existing?.configFiles ?? [],
               };
 
               if (existingIdx >= 0) {
@@ -479,9 +525,57 @@ export function useInstallQueue({
             resolve(true);
           }
         }, tickMs);
+
+        activeSimIntervalsRef.current.set(queueId, interval);
       });
     },
     [settings, setInstalledMods, setStatusText, showToast]
+  );
+
+  const handleCancelInstall = useCallback(
+    async (queueId: string) => {
+      const simTimer = activeSimIntervalsRef.current.get(queueId);
+      if (simTimer) {
+        clearInterval(simTimer);
+        activeSimIntervalsRef.current.delete(queueId);
+      }
+
+      const bridge = getDesktopBridge();
+      if (bridge?.cancelInstall) {
+        try {
+          await bridge.cancelInstall(queueId);
+        } catch (err) {
+          console.warn('cancelInstall warning:', err);
+        }
+      }
+
+      setQueue((prev) => prev.filter((item) => item.id !== queueId));
+      setStatusText('Ready');
+    },
+    [setStatusText]
+  );
+
+  const handleRetryInstall = useCallback(
+    (queueId: string) => {
+      const target = queue.find((q) => q.id === queueId);
+      if (!target) return;
+      setQueue((prev) => prev.filter((q) => q.id !== queueId));
+      queueInstall(
+        target.modName,
+        target.author,
+        target.version,
+        target.thumbnail,
+        target.guid,
+        target.modId,
+        target.downloadUrl,
+        undefined,
+        target.archiveName,
+        target.sourceMod,
+        target.extraMeta,
+        target.archiveFilePath
+      );
+    },
+    [queue, queueInstall]
   );
 
   const handleInstallMod = useCallback(
@@ -930,6 +1024,8 @@ export function useInstallQueue({
     queue,
     setQueue,
     queueInstall,
+    handleCancelInstall,
+    handleRetryInstall,
     handleInstallMod,
     handleConfirmDependencies,
     handleInstallAddon,

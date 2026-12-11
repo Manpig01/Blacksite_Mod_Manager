@@ -1,13 +1,11 @@
-import React from 'react';
-import { X, Play, Pause, RotateCw, Trash2, CheckCircle, AlertCircle, ArrowDown } from 'lucide-react';
+import React, { useEffect } from 'react';
+import { X, RotateCw, Trash2, CheckCircle, AlertCircle, ArrowDown } from 'lucide-react';
 import { QueueItem } from '../types';
 
 interface InstallQueueModalProps {
   isOpen: boolean;
   onClose: () => void;
   queue: QueueItem[];
-  onPauseItem: (id: string) => void;
-  onResumeItem: (id: string) => void;
   onCancelItem: (id: string) => void;
   onRetryItem: (id: string) => void;
   onClearCompleted: () => void;
@@ -17,29 +15,44 @@ export const InstallQueueModal: React.FC<InstallQueueModalProps> = ({
   isOpen,
   onClose,
   queue,
-  onPauseItem,
-  onResumeItem,
   onCancelItem,
   onRetryItem,
   onClearCompleted,
 }) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
-  const activeCount = queue.filter((i) => i.status === 'downloading' || i.status === 'extracting' || i.status === 'routing').length;
+  const activeCount = queue.filter(
+    (i) => i.status === 'downloading' || i.status === 'extracting' || i.status === 'routing'
+  ).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-      <div className="bg-[#181B20] border border-[#2A2F38] rounded-xl w-full max-w-2xl max-h-[80vh] flex flex-col shadow-2xl animate-fade-in overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-[#181B20] border border-[#2A2F38] rounded-xl w-full max-w-2xl max-h-[80vh] flex flex-col shadow-2xl animate-fade-in overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-[#23272E] flex items-center justify-between select-none">
           <div className="flex items-center gap-2.5">
             <h2 className="text-base font-bold text-[#E8EAEE]">Installation Queue</h2>
             {activeCount > 0 ? (
-              <span className="bg-[#EA580C] text-white text-[11px] font-bold px-2 py-0.5 rounded-full">
+              <span className="bg-[#EA580C] text-white text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums">
                 {activeCount} Active
               </span>
             ) : (
-              <span className="bg-[#20252D] text-[#9AA3AF] text-[11px] px-2 py-0.5 rounded-full">
+              <span className="bg-[#20252D] text-[#9AA3AF] text-[11px] px-2 py-0.5 rounded-full tabular-nums">
                 {queue.length} Total
               </span>
             )}
@@ -76,9 +89,17 @@ export const InstallQueueModal: React.FC<InstallQueueModalProps> = ({
             queue.map((item) => {
               const isDone = item.status === 'installed';
               const isFailed = item.status === 'failed';
-              const isPaused = item.status === 'paused';
               const isExtracting = item.status === 'extracting';
               const isRouting = item.status === 'routing';
+
+              const transferLabel =
+                item.bytesReceived > 0 && item.totalBytes > 0
+                  ? `${(item.bytesReceived / (1024 * 1024)).toFixed(1)} MB / ${(item.totalBytes / (1024 * 1024)).toFixed(1)} MB`
+                  : item.bytesReceived > 0
+                  ? `${(item.bytesReceived / (1024 * 1024)).toFixed(1)} MB downloaded`
+                  : item.status === 'downloading'
+                  ? 'Connecting...'
+                  : item.status;
 
               return (
                 <div
@@ -104,7 +125,7 @@ export const InstallQueueModal: React.FC<InstallQueueModalProps> = ({
                           <span className="text-sm font-bold text-[#E8EAEE] truncate">
                             {item.modName}
                           </span>
-                          <span className="text-xs text-[#9AA3AF]">v{item.version}</span>
+                          <span className="text-xs text-[#9AA3AF] font-mono">v{item.version}</span>
                         </div>
                         <span className="text-[11px] text-[#6B7480] truncate block">
                           by {item.author}
@@ -124,11 +145,6 @@ export const InstallQueueModal: React.FC<InstallQueueModalProps> = ({
                           <AlertCircle className="w-3 h-3" /> Failed
                         </span>
                       )}
-                      {isPaused && (
-                        <span className="text-[11px] font-medium text-[#F59E0B] bg-[#3A2A10] px-2 py-0.5 rounded border border-[#F59E0B]/30">
-                          Paused
-                        </span>
-                      )}
                       {isExtracting && (
                         <span className="text-[11px] font-medium text-[#EA580C] bg-[#3A2415] px-2 py-0.5 rounded border border-[#EA580C]/40 animate-pulse">
                           {item.downloadSpeed || 'Extracting (7za)...'}
@@ -140,36 +156,15 @@ export const InstallQueueModal: React.FC<InstallQueueModalProps> = ({
                         </span>
                       )}
                       {item.status === 'downloading' && (
-                        <span className="text-[11px] font-mono text-[#F97316]">
+                        <span className="text-[11px] font-mono tabular-nums text-[#F97316]">
                           {item.downloadSpeed}
                         </span>
                       )}
 
-                      {/* Control buttons */}
-                      {item.status === 'downloading' && (
-                        <button
-                          onClick={() => onPauseItem(item.id)}
-                          className="p-1 hover:bg-[#20252D] rounded text-[#9AA3AF] hover:text-white"
-                          title="Pause download"
-                          type="button"
-                        >
-                          <Pause className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      {isPaused && (
-                        <button
-                          onClick={() => onResumeItem(item.id)}
-                          className="p-1 hover:bg-[#20252D] rounded text-[#9AA3AF] hover:text-white"
-                          title="Resume download"
-                          type="button"
-                        >
-                          <Play className="w-3.5 h-3.5" />
-                        </button>
-                      )}
                       {isFailed && (
                         <button
                           onClick={() => onRetryItem(item.id)}
-                          className="p-1 hover:bg-[#20252D] rounded text-[#9AA3AF] hover:text-white"
+                          className="p-1 hover:bg-[#20252D] rounded text-[#9AA3AF] hover:text-white cursor-pointer"
                           title="Retry install"
                           type="button"
                         >
@@ -179,8 +174,8 @@ export const InstallQueueModal: React.FC<InstallQueueModalProps> = ({
                       {!isDone && (
                         <button
                           onClick={() => onCancelItem(item.id)}
-                          className="p-1 hover:bg-[#20252D] rounded text-[#9AA3AF] hover:text-[#DC2626]"
-                          title="Cancel"
+                          className="p-1 hover:bg-[#20252D] rounded text-[#9AA3AF] hover:text-[#DC2626] cursor-pointer"
+                          title={isFailed ? 'Remove failed item' : 'Cancel download & install'}
                           type="button"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -195,22 +190,14 @@ export const InstallQueueModal: React.FC<InstallQueueModalProps> = ({
                       <div className="w-full bg-[#20252D] h-2 rounded-full overflow-hidden">
                         <div
                           className={`h-full transition-all duration-300 rounded-full ${
-                            isFailed
-                              ? 'bg-[#DC2626]'
-                              : isDone
-                              ? 'bg-[#16A34A]'
-                              : 'bg-[#EA580C]'
+                            isFailed ? 'bg-[#DC2626]' : 'bg-[#EA580C]'
                           }`}
-                          style={{ width: `${item.progressPercent}%` }}
+                          style={{ width: `${Math.min(100, Math.max(0, item.progressPercent))}%` }}
                         />
                       </div>
 
-                      <div className="flex justify-between text-[11px] text-[#6B7480] font-mono">
-                        <span>
-                          {item.bytesReceived > 0
-                            ? `${(item.bytesReceived / (1024 * 1024)).toFixed(1)} MB / ${(item.totalBytes / (1024 * 1024)).toFixed(1)} MB`
-                            : item.status}
-                        </span>
+                      <div className="flex justify-between text-[11px] text-[#6B7480] font-mono tabular-nums">
+                        <span>{transferLabel}</span>
                         <span>{item.progressPercent}%</span>
                       </div>
                     </div>
@@ -230,3 +217,4 @@ export const InstallQueueModal: React.FC<InstallQueueModalProps> = ({
     </div>
   );
 };
+

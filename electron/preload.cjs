@@ -9,9 +9,9 @@ function getSafeCpuCount() {
   return 4;
 }
 
-let appVersion = '2.1.0';
+let appVersion = '2.1.1';
 try {
-  appVersion = require('../package.json').version || '2.1.0';
+  appVersion = require('../package.json').version || '2.1.1';
 } catch (_) {}
 
 // Expose safe desktop environment flags and helper APIs to sandboxed renderer process
@@ -29,12 +29,17 @@ contextBridge.exposeInMainWorld('desktopBridge', {
     return (file && file.path) || null;
   },
   selectDirectory: (defaultPath) => ipcRenderer.invoke('dialog:select-directory', defaultPath),
-  inspectSptDirectory: (targetPath) => ipcRenderer.invoke('spt:inspect-directory', targetPath),
+  inspectSptDirectory: (targetPath, options) =>
+    ipcRenderer.invoke(
+      'spt:inspect-directory',
+      options && typeof options === 'object' ? { sptDirectory: targetPath, ...options } : targetPath
+    ),
   fetchImageDataUrl: (url) => ipcRenderer.invoke('forge:fetch-image-data-url', url),
   openFolder: (targetPath) => ipcRenderer.invoke('shell:open-folder', targetPath),
   showItemInFolder: (targetPath) => ipcRenderer.invoke('shell:show-item-in-folder', targetPath),
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
   installMod: (params) => ipcRenderer.invoke('mod:install', params),
+  cancelInstall: (queueId) => ipcRenderer.invoke('mod:cancel-install', queueId),
   onInstallProgress: (callback) => {
     const listener = (_event, data) => callback(data);
     ipcRenderer.on('mod:install-progress', listener);

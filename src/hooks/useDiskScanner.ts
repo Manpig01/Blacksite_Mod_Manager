@@ -12,6 +12,7 @@ interface UseDiskScannerParams {
   setProfiles: React.Dispatch<React.SetStateAction<ModProfile[]>>;
   setStatusText: (text: string) => void;
   showToast: ShowToastFn;
+  onRequestManualDirectory?: () => void;
 }
 
 export function useDiskScanner({
@@ -21,6 +22,7 @@ export function useDiskScanner({
   setProfiles,
   setStatusText,
   showToast,
+  onRequestManualDirectory,
 }: UseDiskScannerParams) {
   const [isScanningMods, setIsScanningMods] = useState<boolean>(false);
 
@@ -223,7 +225,17 @@ export function useDiskScanner({
         setStatusText('Ready');
       }
     },
-    [settings.sptDirectory, settings.activeProfileId, onUpdateSettings, setInstalledMods, setProfiles, setStatusText, showToast]
+    [
+      settings.sptDirectory,
+      settings.sptVersion,
+      settings.serverModPath,
+      settings.activeProfileId,
+      onUpdateSettings,
+      setInstalledMods,
+      setProfiles,
+      setStatusText,
+      showToast,
+    ]
   );
 
   // Synchronize real mods from disk on launch if running in Electron desktop
@@ -263,15 +275,17 @@ export function useDiskScanner({
       }
     }
 
-    // 3. Web fallback prompt when outside Electron
-    const manual = prompt(
-      'Enter your Single Player Tarkov (SPT) root folder path (e.g. D:\\Games\\SPT-4.0):',
-      settings.sptDirectory
-    );
-    if (manual?.trim()) {
-      await handleRescanDirectory(manual.trim(), true);
+    // 3. In-app modal fallback when running outside Electron / File System Access API
+    if (onRequestManualDirectory) {
+      onRequestManualDirectory();
+    } else {
+      showToast(
+        'Enter SPT Directory',
+        'Type your SPT installation path directly into the directory field in the header.',
+        'info'
+      );
     }
-  }, [settings.sptDirectory, handleRescanDirectory]);
+  }, [settings.sptDirectory, handleRescanDirectory, onRequestManualDirectory, showToast]);
 
   return {
     isScanningMods,

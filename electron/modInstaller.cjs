@@ -9,9 +9,9 @@ const http = require('http');
 const sevenZip = require('7zip-bin');
 const AdmZip = require('adm-zip');
 
-let appVersion = '2.1.0';
+let appVersion = '2.1.1';
 try {
-  appVersion = require('../package.json').version || '2.1.0';
+  appVersion = require('../package.json').version || '2.1.1';
 } catch (_) {}
 
 let electronApp = null;
@@ -3288,7 +3288,19 @@ async function installMod({
       } catch (_) {}
     }
 
+    if (signal?.aborted) {
+      const abortErr = new Error('Installation cancelled by user.');
+      abortErr.code = 'ERR_DOWNLOAD_ABORTED';
+      throw abortErr;
+    }
+
     await extractArchive(finalArchiveFile, tempExtractDir, performanceMode, onProgress, limits);
+
+    if (signal?.aborted) {
+      const abortErr = new Error('Installation cancelled by user.');
+      abortErr.code = 'ERR_DOWNLOAD_ABORTED';
+      throw abortErr;
+    }
 
     // 2. Promote verified staging tree into `.blacksite_library/<modId>_<version>/extracted`
     const cleanModId = (modName || 'mod').replace(/[^\w.-]/g, '_');

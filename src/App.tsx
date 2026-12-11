@@ -149,6 +149,8 @@ export const App: React.FC = () => {
   const [isSptServerRunning, setIsSptServerRunning] = useState(false);
   const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
   const [isExportModsModalOpen, setIsExportModsModalOpen] = useState(false);
+  const [isManualPathModalOpen, setIsManualPathModalOpen] = useState(false);
+  const [manualPathInput, setManualPathInput] = useState('');
 
   const handleUpdateSettings = useCallback((partial: Partial<SettingsState>) => {
     setSettings((prev) => {
@@ -166,6 +168,10 @@ export const App: React.FC = () => {
     setProfiles,
     setStatusText,
     showToast,
+    onRequestManualDirectory: () => {
+      setManualPathInput(settings.sptDirectory || '');
+      setIsManualPathModalOpen(true);
+    },
   });
 
   // Install Queue & Dependency / Addon Orchestration Hook
@@ -173,6 +179,8 @@ export const App: React.FC = () => {
     queue,
     setQueue,
     queueInstall,
+    handleCancelInstall,
+    handleRetryInstall,
     handleInstallMod,
     handleConfirmDependencies,
     handleInstallAddon,
@@ -468,22 +476,41 @@ export const App: React.FC = () => {
 
   const handleEnableAll = async () => {
     const bridge = getDesktopBridge();
+    const updatedPathMap = new Map<string, { serverPath?: string; clientPath?: string; clientPaths?: string[] }>();
+
     if (bridge?.toggleDisableMod) {
       for (const m of installedMods) {
         if (m.isDisabled) {
-          await bridge
-            .toggleDisableMod({
+          try {
+            const res = await bridge.toggleDisableMod({
               sptDirectory: settings.sptDirectory,
               serverPath: m.serverPath,
               clientPath: m.clientPath,
+              clientPaths: m.clientPaths || [],
               disable: false,
-            })
-            .catch(() => {});
+            });
+            if (res?.success) {
+              updatedPathMap.set(m.id, {
+                serverPath: res.serverPath || undefined,
+                clientPath: res.clientPath || undefined,
+                clientPaths: res.clientPaths || undefined,
+              });
+            }
+          } catch (_) {}
         }
       }
     }
     setInstalledMods((prev) => {
-      const next = prev.map((m) => ({ ...m, isDisabled: false }));
+      const next = prev.map((m) => {
+        const resPath = updatedPathMap.get(m.id);
+        return {
+          ...m,
+          isDisabled: false,
+          serverPath: resPath?.serverPath ?? m.serverPath?.replace(/\.disabled$/i, ''),
+          clientPath: resPath?.clientPath ?? m.clientPath?.replace(/\.disabled$/i, ''),
+          clientPaths: resPath?.clientPaths ?? m.clientPaths?.map((p) => p.replace(/\.disabled$/i, '')),
+        };
+      });
       storageService.saveInstalledMods(next);
       return next;
     });
@@ -492,22 +519,47 @@ export const App: React.FC = () => {
 
   const handleDisableAll = async () => {
     const bridge = getDesktopBridge();
+    const updatedPathMap = new Map<string, { serverPath?: string; clientPath?: string; clientPaths?: string[] }>();
+
     if (bridge?.toggleDisableMod) {
       for (const m of installedMods) {
         if (!m.isDisabled) {
-          await bridge
-            .toggleDisableMod({
+          try {
+            const res = await bridge.toggleDisableMod({
               sptDirectory: settings.sptDirectory,
               serverPath: m.serverPath,
               clientPath: m.clientPath,
+              clientPaths: m.clientPaths || [],
               disable: true,
-            })
-            .catch(() => {});
+            });
+            if (res?.success) {
+              updatedPathMap.set(m.id, {
+                serverPath: res.serverPath || undefined,
+                clientPath: res.clientPath || undefined,
+                clientPaths: res.clientPaths || undefined,
+              });
+            }
+          } catch (_) {}
         }
       }
     }
     setInstalledMods((prev) => {
-      const next = prev.map((m) => ({ ...m, isDisabled: true }));
+      const next = prev.map((m) => {
+        const resPath = updatedPathMap.get(m.id);
+        return {
+          ...m,
+          isDisabled: true,
+          serverPath:
+            resPath?.serverPath ??
+            (m.serverPath && !m.serverPath.endsWith('.disabled') ? `${m.serverPath}.disabled` : m.serverPath),
+          clientPath:
+            resPath?.clientPath ??
+            (m.clientPath && !m.clientPath.endsWith('.disabled') ? `${m.clientPath}.disabled` : m.clientPath),
+          clientPaths:
+            resPath?.clientPaths ??
+            m.clientPaths?.map((p) => (!p.endsWith('.disabled') ? `${p}.disabled` : p)),
+        };
+      });
       storageService.saveInstalledMods(next);
       return next;
     });
@@ -831,20 +883,27 @@ export const App: React.FC = () => {
   };
 
   // Config Saving
-  const handleSaveConfigFile = async (modId: string, fileId: string, newContent: string) => {
+  const handleSaveConfigFile = async (modId: string, fileId: string, newContent: string): Promise<boolean> => {
     const targetMod = installedMods.find((m) => m.id === modId);
     const targetFile = targetMod?.configFiles.find((f) => f.id === fileId);
 
     const bridge = getDesktopBridge();
     if (bridge?.saveModConfigFile && targetFile?.relativePath && settings.sptDirectory) {
       try {
-        await bridge.saveModConfigFile({
+        const res = await bridge.saveModConfigFile({
           sptDirectory: settings.sptDirectory,
           relativePath: targetFile.relativePath,
           content: newContent,
         });
+        if (res && typeof res === 'object' && res.success === false) {
+          showToast('Config Save Failed', res.error || 'Could not write configuration file to disk.', 'error');
+          return false;
+        }
       } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Could not write configuration file to disk.';
         console.error('Failed saving config file to disk:', err);
+        showToast('Config Save Failed', msg, 'error');
+        return false;
       }
     }
 
@@ -867,6 +926,7 @@ export const App: React.FC = () => {
         return m;
       })
     );
+    return true;
   };
 
   // Tactical Conflict Matrix Handlers
@@ -900,22 +960,67 @@ export const App: React.FC = () => {
     showToast('Locate Prerequisite', `Searching Forge catalog for ${modName || 'required mod'}...`, 'info');
   };
 
-  const handleAutoFixAllSafeConflicts = () => {
+  const handleAutoFixAllSafeConflicts = async () => {
     const disabledPrereqs = conflictReport.missingPrerequisites.filter((p) => p.isInstalledButDisabled);
-    let count = 0;
-    if (disabledPrereqs.length > 0) {
-      const idsToEnable = new Set(disabledPrereqs.map((p) => p.requiredModId));
-      setInstalledMods((prev) =>
-        prev.map((m) => {
-          if (idsToEnable.has(m.id) && m.isDisabled) {
-            count++;
-            return { ...m, isDisabled: false };
-          }
-          return m;
-        })
+    const idsToEnable = new Set(disabledPrereqs.map((p) => p.requiredModId));
+    const targets = installedMods.filter((m) => idsToEnable.has(m.id) && m.isDisabled);
+
+    if (targets.length === 0) {
+      showToast(
+        'No Auto-Fixable Issues',
+        'No disabled installed prerequisites were found. Remaining conflicts require manual review.',
+        'info'
       );
+      return;
     }
-    showToast('Safe Auto-Fix Applied', `Resolved ${count || 1} safe configuration & prerequisite issues.`, 'success');
+
+    const bridge = getDesktopBridge();
+    const updatedPathMap = new Map<string, { serverPath?: string; clientPath?: string; clientPaths?: string[] }>();
+
+    if (bridge?.toggleDisableMod) {
+      for (const m of targets) {
+        try {
+          const res = await bridge.toggleDisableMod({
+            sptDirectory: settings.sptDirectory,
+            serverPath: m.serverPath,
+            clientPath: m.clientPath,
+            clientPaths: m.clientPaths || [],
+            disable: false,
+          });
+          if (res?.success) {
+            updatedPathMap.set(m.id, {
+              serverPath: res.serverPath || undefined,
+              clientPath: res.clientPath || undefined,
+              clientPaths: res.clientPaths || undefined,
+            });
+          }
+        } catch (err) {
+          console.error('Auto-fix enable failed for', m.name, err);
+        }
+      }
+    }
+
+    setInstalledMods((prev) => {
+      const next = prev.map((m) => {
+        if (!idsToEnable.has(m.id) || !m.isDisabled) return m;
+        const resPath = updatedPathMap.get(m.id);
+        return {
+          ...m,
+          isDisabled: false,
+          serverPath: resPath?.serverPath ?? m.serverPath?.replace(/\.disabled$/i, ''),
+          clientPath: resPath?.clientPath ?? m.clientPath?.replace(/\.disabled$/i, ''),
+          clientPaths: resPath?.clientPaths ?? m.clientPaths?.map((p) => p.replace(/\.disabled$/i, '')),
+        };
+      });
+      storageService.saveInstalledMods(next);
+      return next;
+    });
+
+    showToast(
+      'Safe Auto-Fix Applied',
+      `Re-enabled ${targets.length} disabled prerequisite mod${targets.length > 1 ? 's' : ''} on disk.`,
+      'success'
+    );
   };
 
   const handleIgnoreCollisionItem = (collisionId: string) => {
@@ -1255,30 +1360,8 @@ export const App: React.FC = () => {
         isOpen={isQueueOpen}
         onClose={() => setIsQueueOpen(false)}
         queue={queue}
-        onPauseItem={(id) =>
-          setQueue((prev) => prev.map((q) => (q.id === id ? { ...q, status: 'paused' } : q)))
-        }
-        onResumeItem={(id) =>
-          setQueue((prev) => prev.map((q) => (q.id === id ? { ...q, status: 'downloading' } : q)))
-        }
-        onCancelItem={(id) => setQueue((prev) => prev.filter((q) => q.id !== id))}
-        onRetryItem={(id) => {
-          const item = queue.find((q) => q.id === id);
-          if (item) {
-            queueInstall(
-              item.modName,
-              item.author,
-              item.version,
-              item.thumbnail,
-              undefined,
-              item.modId,
-              item.downloadUrl,
-              undefined,
-              item.archiveName,
-              item.sourceMod
-            );
-          }
-        }}
+        onCancelItem={handleCancelInstall}
+        onRetryItem={handleRetryInstall}
         onClearCompleted={() =>
           setQueue((prev) => prev.filter((q) => q.status !== 'installed' && q.status !== 'failed'))
         }
@@ -1378,6 +1461,58 @@ export const App: React.FC = () => {
             : undefined
         }
       />
+
+      {isManualPathModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
+          onClick={() => setIsManualPathModalOpen(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = manualPathInput.trim();
+              setIsManualPathModalOpen(false);
+              if (trimmed) {
+                handleRescanDirectory(trimmed, true);
+              }
+            }}
+            className="bg-[#181B20] border border-[#2A2F38] rounded-xl w-full max-w-md shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 py-3.5 border-b border-[#23272E]">
+              <h3 className="text-sm font-bold text-[#E8EAEE]">Set SPT Root Directory</h3>
+              <p className="text-xs text-[#9AA3AF] mt-0.5">
+                Enter the folder path containing your Single Player Tarkov installation.
+              </p>
+            </div>
+            <div className="p-5 space-y-3">
+              <input
+                type="text"
+                autoFocus
+                value={manualPathInput}
+                onChange={(e) => setManualPathInput(e.target.value)}
+                placeholder="D:\Games\SPT-4.0"
+                className="w-full bg-[#0E1013] border border-[#2A2F38] focus:border-[#EA580C] rounded-md px-3 py-2 text-xs font-mono text-[#E8EAEE] focus:outline-none"
+              />
+            </div>
+            <div className="px-5 py-3 bg-[#14161B] border-t border-[#23272E] flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsManualPathModalOpen(false)}
+                className="px-3.5 py-1.5 rounded-md bg-[#20252D] hover:bg-[#2A2F38] text-xs font-medium text-[#E8EAEE] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-3.5 py-1.5 rounded-md bg-[#EA580C] hover:bg-[#F97316] text-xs font-semibold text-white cursor-pointer"
+              >
+                Save Directory
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       <TacticalConfirmModal {...confirmModalProps} />
 

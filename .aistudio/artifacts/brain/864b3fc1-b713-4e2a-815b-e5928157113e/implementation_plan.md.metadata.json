@@ -1,6 +1,0 @@
-{
-  "summary":  "Security, reliability, and performance hardening plan for Blacksite Mod Manager covering archive extraction safety, TLS/redirect enforcement, SPT 3.x/4.0/4.1 layout detection, VFS hardlink isolation for mutable configs, Electron sandbox/IPC hardening, reproducible CI workflow, API rate-limit backoff, and zero-dependency regression testing.",
-  "updatedAt":  "2026-10-27T04:16:49.308706614Z",
-  "requestFeedback":  true,
-  "userFacing":  true
-}
