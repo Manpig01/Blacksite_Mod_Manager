@@ -322,6 +322,7 @@ async function launchSptSequence({
 }
 
 let stoppingPromise = null;
+let execFileImpl = execFile;
 
 /**
  * Graceful Shutdown Guard:
@@ -383,7 +384,7 @@ async function stopSptServer(onLog, gracePeriodMs = 5000) {
           });
         }
         if (process.platform === 'win32') {
-          execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () =>
+          execFileImpl('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () =>
             finish('[Blacksite Launcher] Server process tree force-terminated.')
           );
         } else {
@@ -409,7 +410,7 @@ async function stopSptServer(onLog, gracePeriodMs = 5000) {
       }
       if (process.platform === 'win32') {
         // Non-forced taskkill sends WM_CLOSE / break event for graceful shutdown
-        execFile('taskkill', ['/PID', String(pid), '/T'], { windowsHide: true }, () => {});
+        execFileImpl('taskkill', ['/PID', String(pid), '/T'], { windowsHide: true }, () => {});
       } else {
         proc.kill('SIGTERM');
       }
@@ -434,11 +435,12 @@ function getSptStatus() {
 /**
  * Test helper: allows unit tests to attach a controlled child process without spawning SPT.Server.exe
  */
-function _setActiveProcessForTesting(proc) {
+function _setActiveProcessForTesting(proc, customExecFile) {
   activeServerProcess = proc || null;
   activeServerPid = proc ? proc.pid || null : null;
   isLaunchingServer = false;
   stoppingPromise = null;
+  execFileImpl = typeof customExecFile === 'function' ? customExecFile : execFile;
 }
 
 module.exports = {

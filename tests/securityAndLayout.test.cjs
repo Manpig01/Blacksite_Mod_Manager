@@ -440,23 +440,43 @@ function loadTsModule(relPath, customRequireMap = {}) {
   return mod.exports;
 }
 
-test('stopSptServer returns a real Promise that resolves on exit, deduplicates concurrent calls, and handles exited processes', async () => {
-  // 1. Live mock child process that exits shortly after kill
-  let killCalls = 0;
+test('stopSptServer returns a real Promise that resolves on exit, deduplicates concurrent calls, and handles exited processes', async (t) => {
+  t.after(() => sptLauncher._setActiveProcessForTesting(null));
+
+  // 1. Live mock child process that exits shortly after receiving termination signal
+  let terminateCalls = 0;
+  let stdinEndCalls = 0;
   const fakeProc = new EventEmitter();
   fakeProc.pid = 999999;
   fakeProc.exitCode = null;
   fakeProc.signalCode = null;
-  fakeProc.kill = () => {
-    killCalls += 1;
+  fakeProc.stdin = {
+    destroyed: false,
+    end() {
+      stdinEndCalls += 1;
+      this.destroyed = true;
+    },
+  };
+  const scheduleExit = () => {
     setTimeout(() => {
-      fakeProc.exitCode = 0;
-      fakeProc.emit('exit', 0, null);
+      if (fakeProc.exitCode === null) {
+        fakeProc.exitCode = 0;
+        fakeProc.emit('exit', 0, null);
+      }
     }, 30);
+  };
+  fakeProc.kill = () => {
+    terminateCalls += 1;
+    scheduleExit();
     return true;
   };
+  const mockExecFile = (_cmd, _args, _opts, cb) => {
+    terminateCalls += 1;
+    scheduleExit();
+    if (typeof cb === 'function') cb(null, '', '');
+  };
 
-  sptLauncher._setActiveProcessForTesting(fakeProc);
+  sptLauncher._setActiveProcessForTesting(fakeProc, mockExecFile);
 
   const p1 = sptLauncher.stopSptServer(null, 500);
   const p2 = sptLauncher.stopSptServer(null, 500);
@@ -465,7 +485,8 @@ test('stopSptServer returns a real Promise that resolves on exit, deduplicates c
   const [res1, res2] = await Promise.all([p1, p2]);
   assert.equal(res1.success, true);
   assert.equal(res2.success, true);
-  assert.equal(killCalls, 1, 'Concurrent stopSptServer calls must deduplicate and only terminate once');
+  assert.equal(stdinEndCalls, 1, 'Concurrent stopSptServer calls must close stdin only once');
+  assert.equal(terminateCalls, 1, 'Concurrent stopSptServer calls must deduplicate and only terminate once');
   assert.equal(sptLauncher.getSptStatus().isRunning, false);
 
   // 2. Already-exited process resolves immediately without hanging
@@ -475,7 +496,7 @@ test('stopSptServer returns a real Promise that resolves on exit, deduplicates c
   exitedProc.signalCode = null;
   exitedProc.kill = () => false;
 
-  sptLauncher._setActiveProcessForTesting(exitedProc);
+  sptLauncher._setActiveProcessForTesting(exitedProc, mockExecFile);
   const resExited = await sptLauncher.stopSptServer(null, 500);
   assert.equal(resExited.success, true);
   assert.equal(sptLauncher.getSptStatus().isRunning, false);
