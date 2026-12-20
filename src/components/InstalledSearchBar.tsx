@@ -17,12 +17,11 @@ export const InstalledSearchBar: React.FC<InstalledSearchBarProps> = ({
   onClear,
   totalCount,
   filteredCount,
-  placeholder = 'Search by name, author, or category...',
+  placeholder = 'Search installed mods...',
   className = '',
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Global keyboard shortcut: pressing '/' focuses the search bar if not already in an input
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
@@ -46,10 +45,8 @@ export const InstalledSearchBar: React.FC<InstalledSearchBarProps> = ({
 
   return (
     <div className={`relative flex items-center ${className}`}>
-      {/* Search Icon */}
-      <Search className="w-4 h-4 text-[#6B7480] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none transition-colors" />
+      <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
 
-      {/* Input */}
       <input
         ref={inputRef}
         data-global-search="true"
@@ -58,18 +55,14 @@ export const InstalledSearchBar: React.FC<InstalledSearchBarProps> = ({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label="Filter installed mods by name, author, or category"
-        className="w-full bg-[#0E1013] border border-[#23272E] rounded-lg pl-9 pr-20 py-1.5 text-[13px] text-[#E8EAEE] placeholder-[#6B7480] focus:outline-none focus:border-[#EA580C] focus:ring-1 focus:ring-[#EA580C]/40 transition-all shadow-inner"
+        className="w-full h-9 bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg pl-9 pr-16 text-[13px] text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-bright)] transition-colors"
       />
 
-      {/* Trailing Controls & Counter */}
-      <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-        {/* Match Count Badge when filtering */}
+      <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
         {isFiltering && (
           <span
-            className={`text-[10.5px] px-1.5 py-0.5 rounded font-mono font-medium ${
-              filteredCount > 0
-                ? 'bg-[#20252D] text-[#9AA3AF]'
-                : 'bg-[#2A0E0E] text-[#DC2626] font-semibold'
+            className={`text-[10.5px] font-mono tabular-nums ${
+              filteredCount > 0 ? 'text-[var(--text-muted)]' : 'text-[var(--danger-bright)] font-semibold'
             }`}
             title={`${filteredCount} of ${totalCount} mods match`}
           >
@@ -77,15 +70,15 @@ export const InstalledSearchBar: React.FC<InstalledSearchBarProps> = ({
           </span>
         )}
 
-        {/* Clear Button */}
         {isFiltering ? (
           <button
             onClick={() => {
               onClear();
               inputRef.current?.focus();
             }}
-            className="p-1 rounded text-[#9AA3AF] hover:text-[#E8EAEE] hover:bg-[#20252D] transition-colors cursor-pointer"
+            className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             title="Clear search (Esc)"
+            aria-label="Clear search"
             type="button"
           >
             <X className="w-3.5 h-3.5" />
@@ -93,7 +86,7 @@ export const InstalledSearchBar: React.FC<InstalledSearchBarProps> = ({
         ) : (
           <kbd
             onClick={() => inputRef.current?.focus()}
-            className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono text-[#6B7480] bg-[#181B20] border border-[#2A2F38] rounded shadow-xs cursor-pointer hover:border-[#EA580C]"
+            className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono text-[var(--text-muted)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded cursor-pointer"
             title="Press '/' to quickly search"
           >
             /

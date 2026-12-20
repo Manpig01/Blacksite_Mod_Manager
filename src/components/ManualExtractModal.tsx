@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AlertTriangle, FolderOpen, Folder, RotateCcw, X, ExternalLink } from 'lucide-react';
 import { Mod } from '../types';
 import { getDesktopBridge } from '../services/desktopBridgeService';
@@ -27,6 +27,15 @@ export const ManualExtractModal: React.FC<ManualExtractModalProps> = ({
   sptDirectory,
   onRetry,
 }) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !info) return null;
 
   const bridge = getDesktopBridge();
@@ -51,125 +60,136 @@ export const ManualExtractModal: React.FC<ManualExtractModalProps> = ({
   const formatBadge = (info.format || '7Z / RAR / ZIP').toUpperCase();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-xl bg-zinc-900 border border-amber-500/40 rounded-lg shadow-2xl overflow-hidden text-zinc-100">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs animate-fade-in"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-xl bg-[var(--bg-surface)] border border-[var(--accent-border)] rounded-xl shadow-2xl overflow-hidden text-[var(--text-primary)]"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header Bar */}
-        <div className="flex items-center justify-between px-6 py-4 bg-zinc-950/80 border-b border-zinc-800">
+        <div className="flex items-center justify-between px-5 py-4 bg-[var(--bg-sidebar)] border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded bg-amber-500/10 border border-amber-500/30 text-amber-400">
-              <AlertTriangle className="w-5 h-5" />
+            <div className="w-8 h-8 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-bright)] flex items-center justify-center">
+              <AlertTriangle className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-mono font-bold tracking-wider text-sm uppercase text-amber-400">
+              <h3 className="font-semibold text-sm text-[var(--text-primary)]">
                 Decompression Recovery
               </h3>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Manual Archive Extraction Available
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="text-zinc-500 hover:text-zinc-300 p-1.5 rounded transition-colors"
-            title="Close"
+            type="button"
+            className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+            title="Close (Esc)"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Content Body */}
-        <div className="p-6 space-y-5 text-sm">
+        <div className="p-5 space-y-4 text-xs">
           {/* Mod Info Header */}
-          <div className="p-4 bg-zinc-950/60 rounded border border-zinc-800 flex items-start justify-between gap-4">
+          <div className="p-3.5 bg-[var(--bg-input)] rounded-xl border border-[var(--border-subtle)] flex items-start justify-between gap-4">
             <div>
-              <div className="font-semibold text-zinc-100 text-base">{info.modName}</div>
-              <div className="text-xs text-zinc-400 mt-0.5">Version: v{info.version}</div>
+              <div className="font-semibold text-[var(--text-primary)] text-sm">{info.modName}</div>
+              <div className="text-xs text-[var(--text-muted)] font-mono mt-0.5">v{info.version}</div>
             </div>
             <div className="flex items-center gap-2">
               {bridge?.openExternal && (
                 <button
                   type="button"
                   onClick={() => bridge.openExternal?.('https://www.7-zip.org/')}
-                  className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono text-zinc-400 hover:text-zinc-200 bg-zinc-800/80 hover:bg-zinc-700/80 border border-zinc-700/50 rounded transition-colors"
+                  className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-md transition-colors cursor-pointer"
                   title="Download 7-Zip for Windows"
                 >
                   <ExternalLink className="w-3 h-3" />
                   Get 7-Zip
                 </button>
               )}
-              <div className="px-2.5 py-1 text-[11px] font-mono font-bold uppercase rounded bg-amber-950/40 text-amber-300 border border-amber-500/30">
-                {formatBadge} ARCHIVE
+              <div className="px-2 py-1 text-[10.5px] font-mono font-semibold uppercase rounded-md bg-[var(--accent-soft)] text-[var(--accent-bright)] border border-[var(--accent-border)]">
+                {formatBadge}
               </div>
             </div>
           </div>
 
           {/* Issue Explanation */}
-          <div className="space-y-2 text-zinc-300">
-            <p>
-              Blacksite downloaded the full archive payload, but the decompression engine could not unpack it automatically.
-              This typically occurs with password-protected or custom-compressed archive volumes.
+          <div className="space-y-2 text-[var(--text-secondary)]">
+            <p className="leading-relaxed">
+              Blacksite downloaded the full archive, but the decompression engine could not unpack it automatically.
+              This typically happens with password-protected or custom-compressed archive volumes.
             </p>
-            <div className="p-3 bg-red-950/20 border border-red-500/20 rounded font-mono text-xs text-red-300 break-words">
+            <div className="p-3 bg-[var(--danger-soft)] border border-[var(--danger-border)] rounded-lg font-mono text-xs text-[var(--danger-bright)] break-words">
               {info.errorMessage}
             </div>
           </div>
 
           {/* Archive Path Saved Notice */}
           {info.archivePath && (
-            <div className="p-3 bg-zinc-950/80 rounded border border-zinc-800 space-y-1">
-              <div className="text-xs font-mono text-zinc-400 uppercase tracking-wide">
-                Preserved Archive Location:
+            <div className="p-3 bg-[var(--bg-input)] rounded-xl border border-[var(--border-subtle)] space-y-1">
+              <div className="text-[11px] font-mono text-[var(--text-muted)] uppercase tracking-wide">
+                Preserved Archive Location
               </div>
-              <div className="text-xs font-mono text-emerald-400 break-all select-all">
+              <div className="text-xs font-mono text-[var(--green-bright)] break-all select-all">
                 {info.archivePath}
               </div>
             </div>
           )}
 
           {/* Step by Step Manual Instructions */}
-          <div className="p-3 bg-zinc-950/40 rounded border border-zinc-800/80 space-y-1.5 text-xs text-zinc-400">
-            <div className="font-semibold text-zinc-300">To manually complete installation:</div>
-            <ol className="list-decimal list-inside space-y-1 pl-1 text-zinc-400">
+          <div className="p-3 bg-[var(--bg-input)] rounded-xl border border-[var(--border-subtle)] space-y-1.5 text-xs text-[var(--text-secondary)]">
+            <div className="font-semibold text-[var(--text-primary)]">To complete installation manually:</div>
+            <ol className="list-decimal list-inside space-y-1 pl-1">
               <li>Open the archive location using the button below.</li>
               <li>Extract its contents with 7-Zip, WinRAR, or Windows Explorer.</li>
-              <li>Move <span className="font-mono text-zinc-200">BepInEx/plugins</span> into your SPT folder (or <span className="font-mono text-zinc-200">user/mods</span> for server mods).</li>
+              <li>
+                Move <span className="font-mono text-[var(--text-primary)]">BepInEx/plugins</span> or{' '}
+                <span className="font-mono text-[var(--text-primary)]">user/mods</span> into your SPT folder.
+              </li>
             </ol>
           </div>
         </div>
 
         {/* Action Buttons Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 bg-zinc-950/80 border-t border-zinc-800">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5 bg-[var(--bg-sidebar)] border-t border-[var(--border-subtle)]">
           <div className="flex items-center gap-2">
             {onRetry && (
               <button
+                type="button"
                 onClick={() => {
                   onClose();
                   onRetry();
                 }}
-                className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-zinc-300 hover:text-zinc-100 bg-zinc-800 hover:bg-zinc-700 rounded transition-colors"
+                className="h-8 flex items-center gap-1.5 px-3 text-xs font-medium text-[var(--text-primary)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg transition-colors cursor-pointer"
               >
-                <RotateCcw className="w-4 h-4" />
+                <RotateCcw className="w-3.5 h-3.5" />
                 Retry Download
               </button>
             )}
             <button
+              type="button"
               onClick={handleOpenSptFolder}
-              className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-zinc-300 hover:text-zinc-100 bg-zinc-800 hover:bg-zinc-700 rounded transition-colors"
+              className="h-8 flex items-center gap-1.5 px-3 text-xs font-medium text-[var(--text-primary)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] rounded-lg transition-colors cursor-pointer"
             >
-              <Folder className="w-4 h-4" />
+              <Folder className="w-3.5 h-3.5" />
               Open SPT Folder
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleOpenArchiveLocation}
-              className="flex items-center gap-2 px-4 py-2 text-xs font-bold text-black bg-amber-400 hover:bg-amber-300 rounded transition-colors shadow-lg shadow-amber-400/10"
-            >
-              <FolderOpen className="w-4 h-4" />
-              Open Download Folder
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleOpenArchiveLocation}
+            className="h-8 flex items-center gap-1.5 px-4 text-xs font-semibold text-white bg-[var(--accent)] hover:bg-[var(--accent-bright)] rounded-lg transition-colors cursor-pointer"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            Open Download Folder
+          </button>
         </div>
       </div>
     </div>

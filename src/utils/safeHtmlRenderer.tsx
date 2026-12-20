@@ -90,7 +90,7 @@ function renderDomNode(node: ChildNode, key: string): React.ReactNode {
     case 'br':
       return <br key={key} />;
     case 'hr':
-      return <hr key={key} className="border-[#23272E] my-2" />;
+      return <hr key={key} className="border-[var(--border-subtle)] my-2" />;
     case 'p':
       return (
         <p key={key} className="mb-2 last:mb-0 leading-relaxed">
@@ -106,7 +106,7 @@ function renderDomNode(node: ChildNode, key: string): React.ReactNode {
     case 'strong':
     case 'b':
       return (
-        <strong key={key} className="font-semibold text-[#E8EAEE]">
+        <strong key={key} className="font-semibold text-[var(--text-primary)]">
           {children}
         </strong>
       );
@@ -125,7 +125,7 @@ function renderDomNode(node: ChildNode, key: string): React.ReactNode {
       );
     case 'code':
       return (
-        <code key={key} className="px-1 py-0.5 rounded bg-[#1C2026] text-[#F97316] font-mono text-[11px]">
+        <code key={key} className="px-1 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--accent-bright)] font-mono text-[11px]">
           {children}
         </code>
       );
@@ -133,7 +133,7 @@ function renderDomNode(node: ChildNode, key: string): React.ReactNode {
       return (
         <pre
           key={key}
-          className="p-2 rounded bg-[#0E1013] border border-[#23272E] font-mono text-[11px] overflow-x-auto my-2"
+          className="p-2.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] font-mono text-[11px] overflow-x-auto my-2"
         >
           {children}
         </pre>
@@ -154,7 +154,7 @@ function renderDomNode(node: ChildNode, key: string): React.ReactNode {
       return <li key={key}>{children}</li>;
     case 'blockquote':
       return (
-        <blockquote key={key} className="border-l-2 border-[#EA580C]/60 pl-3 italic text-[#9AA3AF] my-2">
+        <blockquote key={key} className="border-l-2 border-[var(--accent-border)] pl-3 italic text-[var(--text-secondary)] my-2">
           {children}
         </blockquote>
       );
@@ -165,7 +165,7 @@ function renderDomNode(node: ChildNode, key: string): React.ReactNode {
     case 'h5':
     case 'h6':
       return (
-        <h5 key={key} className="font-bold text-[#E8EAEE] mt-2 mb-1 text-xs">
+        <h5 key={key} className="font-semibold text-[var(--text-primary)] mt-2.5 mb-1 text-xs">
           {children}
         </h5>
       );
@@ -180,7 +180,7 @@ function renderDomNode(node: ChildNode, key: string): React.ReactNode {
           href={safeHref}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-[#EA580C] hover:text-[#F97316] underline break-words"
+          className="text-[var(--accent-bright)] hover:underline break-words"
         >
           {children.length > 0 ? children : safeHref}
         </a>

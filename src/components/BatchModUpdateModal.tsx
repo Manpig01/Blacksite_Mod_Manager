@@ -27,7 +27,6 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
   const [currentIndex, setCurrentIndex] = useState<number>(-1);
   const [completedCount, setCompletedCount] = useState(0);
 
-  // Initialize selected IDs whenever modal opens or modsToUpdate changes
   useEffect(() => {
     if (isOpen) {
       setSelectedIds(new Set(modsToUpdate.map((m) => m.id)));
@@ -38,6 +37,15 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
     }
   }, [isOpen, modsToUpdate]);
 
+  useEffect(() => {
+    if (!isOpen || isProcessing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, isProcessing, onClose]);
+
   if (!isOpen) return null;
 
   const targetMods = modsToUpdate.filter((m) => selectedIds.has(m.id));
@@ -46,11 +54,8 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
     if (isProcessing) return;
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   };
@@ -85,7 +90,6 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
         setStatuses((prev) => ({ ...prev, [mod.id]: 'failed' }));
       }
 
-      // Small breather to allow React render / disk buffer flush
       await new Promise((r) => setTimeout(r, 450));
     }
 
@@ -106,60 +110,67 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
   const isAllDone = completedCount === targetMods.length && targetMods.length > 0 && !isProcessing;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-fade-in">
-      <div className="bg-[#181B20] border border-[#2A2F38] rounded-xl shadow-2xl max-w-2xl w-full flex flex-col overflow-hidden max-h-[85vh]">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs animate-fade-in"
+      onClick={() => !isProcessing && onClose()}
+    >
+      <div
+        className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl shadow-2xl max-w-2xl w-full flex flex-col overflow-hidden max-h-[85vh] text-[var(--text-primary)]"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="p-4 border-b border-[#2A2F38] flex items-center justify-between bg-[#14161A]">
+        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-sidebar)]">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#EA580C]/15 border border-[#EA580C]/30 flex items-center justify-center">
-              <ArrowUpCircle className="w-5 h-5 text-[#EA580C]" />
+            <div className="w-8 h-8 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent-border)] flex items-center justify-center">
+              <ArrowUpCircle className="w-4 h-4 text-[var(--accent-bright)]" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-[#E8EAEE] flex items-center gap-2">
-                <span>1-Click Batch Mod Updater</span>
-                <span className="text-[11px] font-normal text-[#9AA3AF] bg-[#20252D] px-2 py-0.5 rounded-sm border border-[#2A2F38]">
-                  Target SPT {sptVersion}
+              <h2 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                <span>Batch Mod Updater</span>
+                <span className="text-[11px] font-mono text-[var(--text-muted)] bg-[var(--bg-elevated)] px-2 py-0.5 rounded border border-[var(--border-subtle)]">
+                  SPT {sptVersion}
                 </span>
               </h2>
-              <p className="text-xs text-[#9AA3AF]">
-                Automatically download and install the latest compatible version for outdated mods.
+              <p className="text-xs text-[var(--text-secondary)]">
+                Download and install the latest compatible releases for outdated mods.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
             disabled={isProcessing}
-            className="text-[#9AA3AF] hover:text-white p-1 rounded-md hover:bg-[#20252D] transition-colors disabled:opacity-40 cursor-pointer"
-            title="Close"
+            type="button"
+            className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] transition-colors disabled:opacity-40 cursor-pointer"
+            title="Close (Esc)"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Config Safety Callout */}
-        <div className="px-4 py-2.5 bg-[#1F242C] border-b border-[#2A2F38] flex items-center gap-2 text-xs text-[#9AA3AF]">
-          <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div className="px-5 py-2.5 bg-[var(--green-soft)] border-b border-[var(--green-border)] flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+          <ShieldCheck className="w-4 h-4 text-[var(--green-bright)] shrink-0" />
           <span>
-            <strong className="text-emerald-400 font-semibold">Config-Safe Update:</strong> All your custom mod settings and JSON/CFG configurations are preserved during installation.
+            <strong className="text-[var(--green-bright)] font-semibold">Config-Safe Update:</strong> Your custom JSON and CFG configurations are preserved during installation.
           </span>
         </div>
 
-        {/* Progress Bar (Visible while processing or done) */}
+        {/* Progress Bar */}
         {(isProcessing || completedCount > 0) && (
-          <div className="px-4 py-2.5 bg-[#14171C] border-b border-[#2A2F38]">
+          <div className="px-5 py-2.5 bg-[var(--bg-input)] border-b border-[var(--border-subtle)]">
             <div className="flex items-center justify-between text-xs mb-1.5 font-medium">
-              <span className="text-[#E8EAEE]">
+              <span className="text-[var(--text-primary)]">
                 {isProcessing
                   ? `Updating mod ${currentIndex + 1} of ${targetMods.length}...`
                   : `Batch update finished (${completedCount}/${targetMods.length} successful)`}
               </span>
-              <span className="text-[#EA580C] font-mono">
-                {Math.round(((completedCount) / (targetMods.length || 1)) * 100)}%
+              <span className="text-[var(--accent-bright)] font-mono tabular-nums">
+                {Math.round((completedCount / (targetMods.length || 1)) * 100)}%
               </span>
             </div>
-            <div className="w-full h-1.5 bg-[#20252D] rounded-full overflow-hidden">
+            <div className="w-full h-1.5 bg-[var(--bg-elevated)] rounded-full overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-[#EA580C] to-[#F97316] transition-all duration-300"
+                className="h-full bg-[var(--accent-bright)] transition-all duration-300 rounded-full"
                 style={{
                   width: `${Math.round((completedCount / (targetMods.length || 1)) * 100)}%`,
                 }}
@@ -171,30 +182,30 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
         {/* Mod List */}
         <div className="flex-1 overflow-y-auto p-4 space-y-2">
           {modsToUpdate.length === 0 ? (
-            <div className="text-center py-10 text-xs text-[#9AA3AF]">
-              <Check className="w-8 h-8 text-emerald-400 mx-auto mb-2" />
-              <p className="font-semibold text-[#E8EAEE]">All installed mods are up to date!</p>
-              <p className="mt-1">No pending updates found for your current SPT version.</p>
+            <div className="text-center py-10 text-xs text-[var(--text-secondary)]">
+              <Check className="w-8 h-8 text-[var(--green-bright)] mx-auto mb-2" />
+              <p className="font-semibold text-[var(--text-primary)]">All installed mods are up to date</p>
+              <p className="mt-1 text-[var(--text-muted)]">No pending updates found for your current SPT version.</p>
             </div>
           ) : (
             <>
-              <div className="flex items-center justify-between pb-1 text-xs text-[#9AA3AF]">
+              <div className="flex items-center justify-between pb-1 text-xs text-[var(--text-secondary)]">
                 <button
                   type="button"
                   onClick={toggleSelectAll}
                   disabled={isProcessing}
-                  className="hover:text-white transition-colors cursor-pointer flex items-center gap-1.5"
+                  className="hover:text-[var(--text-primary)] transition-colors cursor-pointer flex items-center gap-1.5"
                 >
                   <input
                     type="checkbox"
                     checked={selectedIds.size === modsToUpdate.length}
                     onChange={toggleSelectAll}
                     disabled={isProcessing}
-                    className="accent-[#EA580C] rounded-sm cursor-pointer"
+                    className="accent-[var(--accent)] cursor-pointer"
                   />
                   <span>Select All ({modsToUpdate.length})</span>
                 </button>
-                <span>{selectedIds.size} queued</span>
+                <span className="font-mono tabular-nums text-[var(--text-muted)]">{selectedIds.size} queued</span>
               </div>
 
               {modsToUpdate.map((mod) => {
@@ -205,10 +216,10 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
                   <div
                     key={mod.id}
                     onClick={() => !isProcessing && toggleSelect(mod.id)}
-                    className={`p-3 rounded-lg border transition-all flex items-center justify-between gap-3 text-xs cursor-pointer ${
+                    className={`p-3 rounded-xl border transition-colors flex items-center justify-between gap-3 text-xs cursor-pointer ${
                       isSelected
-                        ? 'bg-[#1C2027] border-[#38404D]'
-                        : 'bg-[#14161A] border-[#22272E] opacity-60'
+                        ? 'bg-[var(--bg-elevated)] border-[var(--border-strong)]'
+                        : 'bg-[var(--bg-input)] border-[var(--border-subtle)] opacity-60'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -217,7 +228,7 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
                         checked={isSelected}
                         onChange={() => toggleSelect(mod.id)}
                         disabled={isProcessing}
-                        className="accent-[#EA580C] rounded-sm cursor-pointer"
+                        className="accent-[var(--accent)] cursor-pointer"
                         onClick={(e) => e.stopPropagation()}
                       />
 
@@ -225,55 +236,52 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
                         <img
                           src={mod.thumbnail}
                           alt={mod.name}
-                          className="w-9 h-9 rounded object-cover bg-[#20252D] shrink-0"
+                          className="w-9 h-9 rounded-md object-cover bg-[var(--bg-surface)] border border-[var(--border-subtle)] shrink-0"
                           onError={(e) => ((e.target as HTMLElement).style.display = 'none')}
                         />
                       ) : (
-                        <div className="w-9 h-9 rounded bg-[#20252D] border border-[#2A2F38] flex items-center justify-center shrink-0 text-[#9AA3AF] font-bold text-xs">
+                        <div className="w-9 h-9 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 text-[var(--text-muted)] font-semibold text-xs">
                           {mod.name.slice(0, 2).toUpperCase()}
                         </div>
                       )}
 
                       <div className="min-w-0">
-                        <div className="font-semibold text-[#E8EAEE] truncate">{mod.name}</div>
-                        <div className="text-[11px] text-[#9AA3AF] flex items-center gap-1.5 mt-0.5">
+                        <div className="font-semibold text-[var(--text-primary)] truncate">{mod.name}</div>
+                        <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5 mt-0.5">
                           <span>{mod.author || 'Community Author'}</span>
                           <span>·</span>
-                          <span className="text-[#9AA3AF]">{mod.kind}</span>
+                          <span>{mod.kind}</span>
                         </div>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-3 shrink-0">
                       <div className="flex items-center gap-1.5 font-mono text-[11px]">
-                        <span className="text-[#9AA3AF] bg-[#14161A] px-2 py-0.5 rounded border border-[#2A2F38]">
+                        <span className="text-[var(--text-secondary)] bg-[var(--bg-surface)] px-2 py-0.5 rounded border border-[var(--border-subtle)]">
                           v{mod.version}
                         </span>
-                        <ArrowRight className="w-3 h-3 text-[#EA580C]" />
-                        <span className="text-white font-bold bg-[#EA580C]/20 border border-[#EA580C]/40 px-2 py-0.5 rounded text-[#EA580C]">
+                        <ArrowRight className="w-3 h-3 text-[var(--accent-bright)]" />
+                        <span className="font-semibold bg-[var(--accent-soft)] border border-[var(--accent-border)] px-2 py-0.5 rounded text-[var(--accent-bright)]">
                           v{mod.latestVersion || 'Latest'}
                         </span>
                       </div>
 
-                      {/* Status indicator */}
                       <div className="w-20 flex justify-end">
-                        {status === 'idle' && (
-                          <span className="text-[11px] text-[#9AA3AF]">Ready</span>
-                        )}
+                        {status === 'idle' && <span className="text-[11px] text-[var(--text-muted)]">Ready</span>}
                         {status === 'updating' && (
-                          <span className="text-[11px] text-[#EA580C] flex items-center gap-1 font-medium">
+                          <span className="text-[11px] text-[var(--accent-bright)] flex items-center gap-1 font-medium">
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             Updating...
                           </span>
                         )}
                         {status === 'completed' && (
-                          <span className="text-[11px] text-emerald-400 flex items-center gap-1 font-medium">
+                          <span className="text-[11px] text-[var(--green-bright)] flex items-center gap-1 font-medium">
                             <Check className="w-3.5 h-3.5" />
                             Updated
                           </span>
                         )}
                         {status === 'failed' && (
-                          <span className="text-[11px] text-[#EF4444] flex items-center gap-1 font-medium">
+                          <span className="text-[11px] text-[var(--danger-bright)] flex items-center gap-1 font-medium">
                             <AlertCircle className="w-3.5 h-3.5" />
                             Failed
                           </span>
@@ -288,11 +296,11 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-[#2A2F38] bg-[#14161A] flex items-center justify-between">
-          <div className="text-xs text-[#9AA3AF]">
+        <div className="px-5 py-3.5 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between">
+          <div className="text-xs text-[var(--text-secondary)]">
             {targetMods.length > 0 && (
               <span>
-                Ready to update <strong className="text-white">{targetMods.length}</strong> mod{targetMods.length > 1 ? 's' : ''}
+                Ready to update <strong className="text-[var(--text-primary)]">{targetMods.length}</strong> mod{targetMods.length > 1 ? 's' : ''}
               </span>
             )}
           </div>
@@ -301,7 +309,7 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
               type="button"
               onClick={onClose}
               disabled={isProcessing}
-              className="px-4 py-1.5 rounded-md text-xs font-medium text-[#9AA3AF] hover:text-white hover:bg-[#20252D] transition-colors disabled:opacity-40 cursor-pointer"
+              className="h-8 px-3.5 rounded-lg text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors disabled:opacity-40 cursor-pointer"
             >
               {isAllDone ? 'Close' : 'Cancel'}
             </button>
@@ -309,7 +317,7 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
               type="button"
               onClick={handleStartBatch}
               disabled={isProcessing || targetMods.length === 0}
-              className="bg-[#EA580C] hover:bg-[#F97316] text-white px-4 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer shadow-sm"
+              className="h-8 bg-[var(--accent)] hover:bg-[var(--accent-bright)] text-white px-4 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
             >
               {isProcessing ? (
                 <>

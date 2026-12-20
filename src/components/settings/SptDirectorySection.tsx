@@ -1,5 +1,5 @@
 import React from 'react';
-import { RefreshCw, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { RefreshCw, CheckCircle2, FolderOpen } from 'lucide-react';
 import { SettingsState } from '../../types';
 import { getDesktopBridge } from '../../services/desktopBridgeService';
 
@@ -28,14 +28,24 @@ export const SptDirectorySection: React.FC<SptDirectorySectionProps> = React.mem
   return (
     <div className="space-y-6">
       {/* SPT Folder Configuration */}
-      <div>
-        <h2 className="text-[15px] font-bold text-[#E8EAEE] mb-2">SPT Folder Configuration</h2>
-        <div className="bg-[#181B20] border border-[#23272E] rounded-xl p-4 shadow-sm space-y-3">
-          <p className="text-xs text-[#9AA3AF]">
-            Single Player Tarkov root directory (contains BepInEx, user, and EscapeFromTarkov.exe)
+      <section>
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">SPT Installation Directory</h2>
+          <div className="inline-flex items-center gap-1.5 text-xs text-[var(--green-bright)] font-medium tabular-nums">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>
+              SPT {settings.sptVersion} · {installedModCount} mods on disk
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-4 space-y-3">
+          <p className="text-xs text-[var(--text-secondary)]">
+            Root folder containing BepInEx, user, and EscapeFromTarkov.exe. Version is auto-detected from{' '}
+            <code className="font-mono text-[var(--text-primary)]">{settings.detectedServerBinary || 'SPT.Server.exe'}</code>.
           </p>
 
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
             <input
               type="text"
               value={settings.sptDirectory}
@@ -48,7 +58,7 @@ export const SptDirectorySection: React.FC<SptDirectorySectionProps> = React.mem
                   e.currentTarget.blur();
                 }
               }}
-              className="flex-1 min-w-[220px] bg-[#0E1013] border border-[#23272E] rounded-md px-3 py-2 text-sm text-[#E8EAEE] font-mono focus:outline-none focus:border-[#EA580C]"
+              className="flex-1 min-w-[220px] h-9 bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-xs text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--accent)] transition-colors"
             />
             <button
               onClick={async () => {
@@ -76,140 +86,118 @@ export const SptDirectorySection: React.FC<SptDirectorySectionProps> = React.mem
                   'info'
                 );
               }}
-              className="bg-[#EA580C] hover:bg-[#F97316] text-white text-xs font-semibold px-4 py-2 rounded-md transition-colors cursor-pointer shrink-0"
+              className="h-9 bg-[var(--accent)] hover:bg-[var(--accent-bright)] text-white text-xs font-semibold px-3.5 rounded-lg transition-colors cursor-pointer shrink-0 flex items-center gap-1.5"
               type="button"
             >
-              Browse…
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>Browse…</span>
             </button>
             {onRescanMods && (
               <button
                 onClick={() => onRescanMods(settings.sptDirectory)}
                 disabled={isScanningMods}
-                className="bg-[#20252D] hover:bg-[#2A2F38] border border-[#2B303C] text-[#E8EAEE] text-xs font-semibold px-3.5 py-2 rounded-md flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                className="h-9 bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-xs font-medium px-3.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
                 type="button"
                 title="Inspect SPT directory on disk, auto-detect SPT version, and rescan all installed mods"
               >
-                <RefreshCw className={`w-3.5 h-3.5 text-[#EA580C] ${isScanningMods ? 'animate-spin' : ''}`} />
-                <span>{isScanningMods ? 'Scanning Disk...' : 'Rescan Mods'}</span>
+                <RefreshCw className={`w-3.5 h-3.5 text-[var(--accent-bright)] ${isScanningMods ? 'animate-spin' : ''}`} />
+                <span>{isScanningMods ? 'Scanning…' : 'Rescan Disk'}</span>
               </button>
             )}
           </div>
-
-          {/* Auto-detected version badge */}
-          <div className="inline-flex items-center gap-2 bg-[#0E2A18] border border-[#16A34A] rounded-lg px-3 py-1.5 mt-2">
-            <CheckCircle2 className="w-4 h-4 text-[#22C55E]" />
-            <span className="text-xs font-semibold text-[#22C55E]">
-              SPT {settings.sptVersion} · Auto-detected via {settings.detectedServerBinary || 'SPT.Server.exe'} ({installedModCount} mods on disk)
-            </span>
-          </div>
-
-          <p className="text-[11px] text-[#6B7480] leading-relaxed">
-            Version is parsed automatically from SPT.Server.exe, package.json, or core assemblies.
-          </p>
         </div>
-      </div>
+      </section>
 
-      {/* Mod Paths & SPT 4.x Layout Engine */}
-      <div>
-        <h2 className="text-[15px] font-bold text-[#E8EAEE] mb-2">Mod Routing & SPT Layout Engine</h2>
-        <div className="bg-[#181B20] border border-[#23272E] rounded-xl p-4 shadow-sm space-y-4">
+      {/* Mod Paths & SPT Layout */}
+      <section>
+        <h2 className="text-sm font-semibold text-[var(--text-primary)] mb-2">Mod Routing & SPT Layout</h2>
+        <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-4 space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs text-[#9AA3AF] mb-1.5">
-                Client mods subpath (relative to SPT root):
+              <label className="block text-xs text-[var(--text-secondary)] mb-1.5">
+                Client mods subpath
               </label>
               <input
                 type="text"
                 value={settings.clientModPath}
                 onChange={(e) => onUpdateSettings({ clientModPath: e.target.value })}
-                className="w-full bg-[#0E1013] border border-[#23272E] rounded-md px-3 py-1.5 text-xs text-[#E8EAEE] font-mono focus:outline-none focus:border-[#EA580C]"
+                className="w-full h-9 bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-xs text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--accent)] transition-colors"
               />
             </div>
 
             <div>
-              <label className="block text-xs text-[#9AA3AF] mb-1.5">
-                Server mods subpath (relative to SPT root):
+              <label className="block text-xs text-[var(--text-secondary)] mb-1.5">
+                Server mods subpath
               </label>
               <input
                 type="text"
                 value={settings.serverModPath}
                 onChange={(e) => onUpdateSettings({ serverModPath: e.target.value })}
-                className="w-full bg-[#0E1013] border border-[#23272E] rounded-md px-3 py-1.5 text-xs text-[#E8EAEE] font-mono focus:outline-none focus:border-[#EA580C]"
+                className="w-full h-9 bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-xs text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--accent)] transition-colors"
               />
             </div>
           </div>
 
           {/* Quick Layout Presets */}
-          <div className="flex items-center gap-2 pt-1 flex-wrap">
-            <span className="text-[11px] text-[#9AA3AF] font-medium">Quick Presets:</span>
-            <button
-              type="button"
-              onClick={() => {
-                onUpdateSettings({ serverModPath: 'SPT_Runtime/user/mods', clientModPath: 'BepInEx/plugins' });
-                onShowToast('Preset Applied', 'Configured for SPT 4.1+ (SPT_Runtime/user/mods).', 'success');
-              }}
-              className={`px-2.5 py-1 text-xs rounded border transition-colors cursor-pointer font-mono ${
-                settings.serverModPath === 'SPT_Runtime/user/mods'
-                  ? 'bg-[#EA580C] text-white border-[#EA580C] font-bold shadow-xs'
-                  : 'bg-[#20252D] hover:bg-[#2A2F38] text-[#E8EAEE] border-[#2A2F38]'
-              }`}
-              title="Apply SPT 4.1+ structure (SPT_Runtime/user/mods & BepInEx/plugins)"
-            >
-              SPT 4.1+ (SPT_Runtime)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onUpdateSettings({ serverModPath: 'SPT/user/mods', clientModPath: 'BepInEx/plugins' });
-                onShowToast('Preset Applied', 'Configured for SPT 4.0 (SPT/user/mods).', 'success');
-              }}
-              className={`px-2.5 py-1 text-xs rounded border transition-colors cursor-pointer font-mono ${
-                settings.serverModPath === 'SPT/user/mods'
-                  ? 'bg-[#EA580C] text-white border-[#EA580C] font-bold shadow-xs'
-                  : 'bg-[#20252D] hover:bg-[#2A2F38] text-[#E8EAEE] border-[#2A2F38]'
-              }`}
-              title="Apply SPT 4.0 structure (SPT/user/mods & BepInEx/plugins)"
-            >
-              SPT 4.0 (SPT/user/mods)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onUpdateSettings({ serverModPath: 'user/mods', clientModPath: 'BepInEx/plugins' });
-                onShowToast('Preset Applied', 'Configured for Legacy SPT 3.x (user/mods).', 'info');
-              }}
-              className={`px-2.5 py-1 text-xs rounded border transition-colors cursor-pointer font-mono ${
-                settings.serverModPath === 'user/mods'
-                  ? 'bg-[#EA580C] text-white border-[#EA580C] font-bold shadow-xs'
-                  : 'bg-[#20252D] hover:bg-[#2A2F38] text-[#E8EAEE] border-[#2A2F38]'
-              }`}
-              title="Apply Legacy SPT 3.x structure (user/mods & BepInEx/plugins)"
-            >
-              SPT 3.x (Legacy)
-            </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[11px] text-[var(--text-muted)] font-medium">Layout Presets:</span>
+            {[
+              {
+                label: 'SPT 4.1+ (SPT_Runtime)',
+                serverModPath: 'SPT_Runtime/user/mods',
+                toast: 'Configured for SPT 4.1+ (SPT_Runtime/user/mods).',
+                type: 'success' as const,
+              },
+              {
+                label: 'SPT 4.0 (SPT/user/mods)',
+                serverModPath: 'SPT/user/mods',
+                toast: 'Configured for SPT 4.0 (SPT/user/mods).',
+                type: 'success' as const,
+              },
+              {
+                label: 'SPT 3.x (Legacy)',
+                serverModPath: 'user/mods',
+                toast: 'Configured for Legacy SPT 3.x (user/mods).',
+                type: 'info' as const,
+              },
+            ].map((preset) => {
+              const isSelected = settings.serverModPath === preset.serverModPath;
+              return (
+                <button
+                  key={preset.serverModPath}
+                  type="button"
+                  onClick={() => {
+                    onUpdateSettings({
+                      serverModPath: preset.serverModPath,
+                      clientModPath: 'BepInEx/plugins',
+                    });
+                    onShowToast('Preset Applied', preset.toast, preset.type);
+                  }}
+                  className={`px-2.5 py-1 text-xs rounded-md border transition-colors cursor-pointer font-mono ${
+                    isSelected
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent-bright)] border-[var(--accent-border)] font-semibold'
+                      : 'bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border-[var(--border-subtle)]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
           </div>
 
-          {/* SPT layout indicator */}
-          <div className="flex items-center gap-2 p-2.5 rounded-lg bg-[#20252D] border border-[#23272E]">
-            <ShieldCheck className="w-4 h-4 text-[#22C55E] shrink-0" />
-            <div className="text-xs">
-              <span className="font-semibold text-[#E8EAEE]">SPT Layout Router: </span>
-              <span className="text-[#9AA3AF]">
-                Server mods route to <code className="text-[#22C55E]">{settings.serverModPath || 'SPT/user/mods'}</code>, client plugins to <code className="text-[#22C55E]">{settings.clientModPath || 'BepInEx/plugins'}</code>, and EscapeFromTarkov_Data overlays to root.
-              </span>
+          {/* Resolved Destination Preview */}
+          <div className="pt-3 border-t border-[var(--border-subtle)] space-y-1">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-[var(--text-muted)] w-14 shrink-0">Client</span>
+              <span className="font-mono text-[var(--green-bright)] truncate">{previewClientPath}</span>
+            </div>
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-[var(--text-muted)] w-14 shrink-0">Server</span>
+              <span className="font-mono text-[var(--green-bright)] truncate">{previewServerPath}</span>
             </div>
           </div>
-
-          {/* Live Preview */}
-          <div className="bg-[#0E1013] border border-[#23272E] rounded-lg p-3 space-y-1">
-            <span className="text-[11px] font-semibold text-[#9AA3AF] uppercase tracking-wider">
-              Live Preview of Destination Paths:
-            </span>
-            <div className="font-mono text-xs text-[#22C55E] truncate">{previewClientPath}</div>
-            <div className="font-mono text-xs text-[#22C55E] truncate">{previewServerPath}</div>
-          </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 });

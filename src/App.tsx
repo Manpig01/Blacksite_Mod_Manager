@@ -1,12 +1,10 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Puzzle, ShieldAlert, Layers } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { CustomTitleBar } from './components/CustomTitleBar';
+import { Sidebar, NavTabId } from './components/Sidebar';
 import { Header } from './components/Header';
 import { BrowseModsTab } from './components/BrowseModsTab';
 import { AddonsTab } from './components/AddonsTab';
 import { InstalledModsTab, InstalledSortField } from './components/InstalledModsTab';
-import { ProfilesTab } from './components/ProfilesTab';
-import { ConflictMatrixTab } from './components/ConflictMatrixTab';
 import { SettingsTab } from './components/SettingsTab';
 import { InstallQueueModal } from './components/InstallQueueModal';
 import { VersionSelectionModal } from './components/VersionSelectionModal';
@@ -17,10 +15,11 @@ import { SptLauncherModal } from './components/SptLauncherModal';
 import { WindowsDownloadModal } from './components/WindowsDownloadModal';
 import { ExportModsModal } from './components/ExportModsModal';
 import { ManualExtractModal } from './components/ManualExtractModal';
+import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { TacticalConfirmModal } from './components/TacticalConfirmModal';
-import { StatusBar } from './components/StatusBar';
 import { ToastContainer } from './components/ToastContainer';
 import { APP_VERSION, APP_VERSION_TAG, APP_FULL_TITLE } from './constants/appVersion';
+import { getKnownDependencyMeta } from './data/knownDependencies';
 
 import {
   Mod,
@@ -29,14 +28,11 @@ import {
   InstalledMod,
   ModKind,
   SettingsState,
-  ModProfile,
-  ConflictMatrixReport,
   ModTag,
 } from './types';
 import { storageService } from './services/storageService';
 import { apiService } from './services/apiService';
 import { errorLogService } from './services/errorLogService';
-import { conflictResolver } from './services/conflictResolver';
 import { getDesktopBridge } from './services/desktopBridgeService';
 import { useToastQueue } from './hooks/useToastQueue';
 import { useConfirmDialog } from './hooks/useConfirmDialog';
@@ -47,12 +43,6 @@ export const App: React.FC = () => {
   // Core Persistent State
   const [settings, setSettings] = useState<SettingsState>(storageService.loadSettings);
   const [installedMods, setInstalledMods] = useState<InstalledMod[]>(storageService.loadInstalledMods);
-  const [profiles, setProfiles] = useState<ModProfile[]>(storageService.loadProfiles);
-  const [ignoredConflicts, setIgnoredConflicts] = useState<string[]>(storageService.loadIgnoredConflicts);
-  const conflictReport = useMemo(
-    () => conflictResolver.analyzeLoadout(installedMods, ignoredConflicts),
-    [installedMods, ignoredConflicts]
-  );
 
   // Toast & Tactical Confirmation Hooks
   const { toasts, showToast, dismissToast } = useToastQueue();
@@ -138,9 +128,12 @@ export const App: React.FC = () => {
   const [sptVersions, setSptVersions] = useState<SptVersionInfo[]>([]);
 
   // Navigation
-  const [activeTab, setActiveTab] = useState<
-    'browse' | 'addons' | 'installed' | 'profiles' | 'conflicts' | 'settings'
-  >('browse');
+  const [activeTab, setActiveTab] = useState<NavTabId>('browse');
+
+  const updatesAvailableCount = useMemo(
+    () => installedMods.filter((m) => m.hasUpdate).length,
+    [installedMods]
+  );
 
   // Modals
   const [isQueueOpen, setIsQueueOpen] = useState(false);
@@ -149,8 +142,10 @@ export const App: React.FC = () => {
   const [isSptServerRunning, setIsSptServerRunning] = useState(false);
   const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
   const [isExportModsModalOpen, setIsExportModsModalOpen] = useState(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isManualPathModalOpen, setIsManualPathModalOpen] = useState(false);
   const [manualPathInput, setManualPathInput] = useState('');
+  const startupUpdateCheckedRef = useRef(false);
 
   const handleUpdateSettings = useCallback((partial: Partial<SettingsState>) => {
     setSettings((prev) => {
@@ -165,7 +160,6 @@ export const App: React.FC = () => {
     settings,
     onUpdateSettings: handleUpdateSettings,
     setInstalledMods,
-    setProfiles,
     setStatusText,
     showToast,
     onRequestManualDirectory: () => {
@@ -178,7 +172,6 @@ export const App: React.FC = () => {
   const {
     queue,
     setQueue,
-    queueInstall,
     handleCancelInstall,
     handleRetryInstall,
     handleInstallMod,
@@ -188,7 +181,6 @@ export const App: React.FC = () => {
     handleConfirmInstallAddonOnly,
     handleSelectVersion,
     handleInstallFromFile,
-    handleBatchDownloadMissingMods,
     selectedModForVersions,
     setSelectedModForVersions,
     versionRecoveryNotice,
@@ -233,113 +225,17 @@ export const App: React.FC = () => {
     }
   }, [settings.theme]);
 
-  // Profile Switching & Atomic Zero-Copy VFS Relinking
-  const handleSelectProfile = async (profileId: string) => {
-    const profile = profiles.find((p) => p.id === profileId);
-    if (!profile) return;
-
-    handleUpdateSettings({ activeProfileId: profileId });
-
-    const enabledSet = new Set(profile.enabledModIds.map((id) => id.toLowerCase()));
-    const updatedMods = installedMods.map((m) => ({
-      ...m,
-      isDisabled: !enabledSet.has(m.id.toLowerCase()),
-    }));
-
-    setInstalledMods(updatedMods);
-
-    const bridge = getDesktopBridge();
-    if (bridge?.relinkVfsProfile && settings.sptDirectory) {
-      try {
-        const disabledModIds = installedMods
-          .filter((m) => !enabledSet.has(m.id.toLowerCase()))
-          .map((m) => m.id);
-        const relinkRes = await bridge.relinkVfsProfile({
-          sptDirectory: settings.sptDirectory,
-          enabledModIds: profile.enabledModIds,
-          disabledModIds,
-        });
-        if (relinkRes?.success) {
-          showToast(
-            'Loadout Swapped',
-            `Active: ${profile.name} (NTFS VFS relinked ${relinkRes.switchedCount} mods in ${relinkRes.durationMs}ms)`,
-            'success'
-          );
-          return;
-        }
-      } catch (err) {
-        console.warn('VFS relink warning:', err);
+  // Global Ctrl+K / Cmd+K Command Palette listener
+  useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
       }
-    }
-
-    showToast('Profile Loaded', `Switched to profile: ${profile.name} (Zero-copy VFS simulated)`, 'success');
-  };
-
-  const handleUpdateProfile = (updatedProfile: ModProfile) => {
-    const exists = profiles.some((p) => p.id === updatedProfile.id);
-    const nextProfiles = exists
-      ? profiles.map((p) => (p.id === updatedProfile.id ? updatedProfile : p))
-      : [updatedProfile, ...profiles];
-
-    setProfiles(nextProfiles);
-    storageService.saveProfilesDebounced(nextProfiles);
-
-    if (updatedProfile.id === settings.activeProfileId) {
-      const enabledSet = new Set(updatedProfile.enabledModIds.map((id) => id.toLowerCase()));
-      setInstalledMods((prev) =>
-        prev.map((m) => ({
-          ...m,
-          isDisabled: !enabledSet.has(m.id.toLowerCase()),
-        }))
-      );
-    }
-  };
-
-  const handleCreateProfile = (profileName?: string) => {
-    const trimmed = profileName?.trim();
-    const name = trimmed || `Loadout Profile #${profiles.length + 1}`;
-
-    const newProfile: ModProfile = {
-      id: `prof-${Date.now()}`,
-      name,
-      description: 'Custom mod loadout',
-      enabledModIds: installedMods.filter((m) => !m.isDisabled).map((m) => m.id),
-      createdDate: new Date().toISOString().split('T')[0],
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      tags: ['Custom'],
-      bannerColor: '#EA580C',
     };
-
-    const updated = [...profiles, newProfile];
-    setProfiles(updated);
-    storageService.saveProfiles(updated);
-    handleUpdateSettings({ activeProfileId: newProfile.id });
-    if (!trimmed) {
-      setActiveTab('profiles');
-    }
-    showToast('Profile Created', `Created and activated profile "${newProfile.name}".`, 'success');
-  };
-
-  const handleDeleteProfile = async (profileId: string) => {
-    if (profiles.length <= 1) return;
-    const target = profiles.find((p) => p.id === profileId);
-    const confirmed = await requestConfirm({
-      title: 'Delete Loadout Profile',
-      message: `Remove profile "${target?.name || 'Loadout'}" from your loadouts deck? Installed mod files on disk will not be deleted.`,
-      confirmLabel: 'Delete Profile',
-      severity: 'warning',
-    });
-    if (!confirmed) return;
-
-    const updated = profiles.filter((p) => p.id !== profileId);
-    setProfiles(updated);
-    storageService.saveProfiles(updated);
-    if (settings.activeProfileId === profileId) {
-      handleSelectProfile(updated[0].id);
-    }
-    showToast('Profile Deleted', 'Removed profile from loadouts deck.', 'info');
-  };
+    window.addEventListener('keydown', handleGlobalKey);
+    return () => window.removeEventListener('keydown', handleGlobalKey);
+  }, []);
 
   // Mod Management Actions
   const handleToggleMod = async (modId: string) => {
@@ -602,70 +498,161 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleCheckUpdates = async () => {
-    showToast(
-      'Checking Updates',
-      'Querying official SP-Mod Forge updates endpoint (GET /api/v0/mods/updates)...',
-      'info'
-    );
-    setStatusText('Checking mod updates against SP-Mod Forge...');
-    try {
-      const res = await apiService.checkModUpdates(installedMods, settings.sptVersion);
-      if (res.hasUpdates && res.updatedMods.length > 0) {
-        const updateMap = new Map<string, (typeof res.updatedMods)[0]>();
-        for (const u of res.updatedMods) {
-          updateMap.set(u.installedModId.toLowerCase(), u);
-          if (u.modId) updateMap.set(String(u.modId), u);
-          if (u.guid) updateMap.set(u.guid.toLowerCase(), u);
-        }
-
-        setInstalledMods((prev) => {
-          const updated = prev.map((m) => {
-            const match =
-              updateMap.get(m.id.toLowerCase()) ||
-              (m.modId ? updateMap.get(String(m.modId)) : undefined) ||
-              (m.inferredGuid ? updateMap.get(m.inferredGuid.toLowerCase()) : undefined);
-
-            if (match) {
-              return {
-                ...m,
-                hasUpdate: true,
-                latestVersion: match.latestVersion,
-                latestVersionLink: match.downloadUrl,
-                latestVersionId: match.versionId,
-                latestContentLength: match.contentLength,
-              };
-            }
-            return { ...m, hasUpdate: false };
-          });
-          storageService.saveInstalledMods(updated);
-          return updated;
-        });
-
+  const handleCheckUpdates = useCallback(
+    async (silent = false) => {
+      if (!silent) {
         showToast(
-          'Updates Available',
-          `Found ${res.updatesCount} update${res.updatesCount > 1 ? 's' : ''} for your installed mods.`,
-          'success'
-        );
-      } else {
-        setInstalledMods((prev) => {
-          const updated = prev.map((m) => ({ ...m, hasUpdate: false }));
-          storageService.saveInstalledMods(updated);
-          return updated;
-        });
-        showToast(
-          'All Mods Up to Date',
-          `All ${installedMods.length} installed mods are verified up to date for SPT ${settings.sptVersion}.`,
+          'Checking Updates',
+          'Querying official SP-Mod Forge updates endpoint (GET /api/v0/mods/updates)...',
           'info'
         );
       }
-    } catch (err) {
-      console.warn('Update check error:', err);
-      showToast('Update Check Notice', 'Unable to reach updates API. Catalog comparison used.', 'warning');
-    } finally {
-      setStatusText('Ready');
-    }
-  };
+      setStatusText('Checking mod updates against SP-Mod Forge...');
+      try {
+        const res = await apiService.checkModUpdates(installedMods, settings.sptVersion);
+        if (res.hasUpdates && res.updatedMods.length > 0) {
+          const updateMap = new Map<string, (typeof res.updatedMods)[0]>();
+          for (const u of res.updatedMods) {
+            updateMap.set(u.installedModId.toLowerCase(), u);
+            if (u.modId) updateMap.set(String(u.modId), u);
+            if (u.guid) updateMap.set(u.guid.toLowerCase(), u);
+          }
+
+          setInstalledMods((prev) => {
+            const updated = prev.map((m) => {
+              const match =
+                updateMap.get(m.id.toLowerCase()) ||
+                (m.modId ? updateMap.get(String(m.modId)) : undefined) ||
+                (m.inferredGuid ? updateMap.get(m.inferredGuid.toLowerCase()) : undefined);
+
+              if (match) {
+                return {
+                  ...m,
+                  hasUpdate: true,
+                  latestVersion: match.latestVersion,
+                  latestVersionLink: match.downloadUrl,
+                  latestVersionId: match.versionId,
+                  latestContentLength: match.contentLength,
+                };
+              }
+              return { ...m, hasUpdate: false };
+            });
+            storageService.saveInstalledMods(updated);
+            return updated;
+          });
+
+          showToast(
+            'Updates Available',
+            `Found ${res.updatesCount} update${res.updatesCount > 1 ? 's' : ''} for your installed mods.`,
+            'success'
+          );
+        } else {
+          setInstalledMods((prev) => {
+            const updated = prev.map((m) => ({ ...m, hasUpdate: false }));
+            storageService.saveInstalledMods(updated);
+            return updated;
+          });
+          if (!silent) {
+            showToast(
+              'All Mods Up to Date',
+              `All ${installedMods.length} installed mods are verified up to date for SPT ${settings.sptVersion}.`,
+              'info'
+            );
+          }
+        }
+      } catch (err) {
+        console.warn('Update check error:', err);
+        if (!silent) {
+          showToast('Update Check Notice', 'Unable to reach updates API. Catalog comparison used.', 'warning');
+        }
+      } finally {
+        setStatusText('Ready');
+      }
+    },
+    [installedMods, settings.sptVersion, showToast]
+  );
+
+  // Silent auto-check for mod updates once on startup when enabled
+  useEffect(() => {
+    if (startupUpdateCheckedRef.current) return;
+    if (settings.autoCheckUpdates === false) return;
+    if (installedMods.length === 0) return;
+
+    const timer = setTimeout(() => {
+      if (startupUpdateCheckedRef.current) return;
+      startupUpdateCheckedRef.current = true;
+      handleCheckUpdates(true);
+    }, 1800);
+
+    return () => clearTimeout(timer);
+  }, [settings.autoCheckUpdates, installedMods.length, handleCheckUpdates]);
+
+  // One-click search & install for missing dependencies in Installed Mods
+  const handleInstallMissingDependency = useCallback(
+    async (dependencyId: string) => {
+      const cleanId = dependencyId.trim();
+      if (!cleanId) return;
+
+      setStatusText(`Resolving dependency ${cleanId}...`);
+      try {
+        const known = getKnownDependencyMeta(cleanId);
+        let matchedMod: Mod | null = null;
+
+        if (known?.id) {
+          matchedMod = await apiService.getMod(known.id);
+        }
+
+        if (!matchedMod) {
+          const shortToken = cleanId.includes('.') ? cleanId.split('.').pop() || cleanId : cleanId;
+          const queries = Array.from(new Set([known?.name, cleanId, shortToken].filter(Boolean) as string[]));
+
+          for (const q of queries) {
+            const res = await apiService.searchMods({
+              query: q,
+              sptVersion: 'All',
+              page: 1,
+              perPage: 10,
+            });
+            if (res.mods.length > 0) {
+              const lowerClean = cleanId.toLowerCase();
+              const lowerShort = shortToken.toLowerCase();
+              matchedMod =
+                res.mods.find((m) => m.guid?.toLowerCase() === lowerClean) ||
+                res.mods.find((m) => m.slug?.toLowerCase() === lowerShort) ||
+                res.mods.find((m) => m.name.toLowerCase().includes(lowerShort)) ||
+                res.mods[0];
+              if (matchedMod) break;
+            }
+          }
+        }
+
+        if (matchedMod) {
+          showToast(
+            'Dependency Found',
+            `Installing "${matchedMod.name}" for SPT ${settings.sptVersion}...`,
+            'info'
+          );
+          await handleInstallMod(matchedMod, undefined, settings.sptVersion);
+        } else {
+          showToast(
+            'Dependency Not Found',
+            `Could not locate "${cleanId}" automatically on sp-mod.com. Try searching in Browse Mods.`,
+            'warning'
+          );
+        }
+      } catch (err) {
+        console.warn('Failed resolving missing dependency:', err);
+        showToast(
+          'Dependency Lookup Failed',
+          `Unable to resolve "${cleanId}" right now.`,
+          'error'
+        );
+      } finally {
+        setStatusText('Ready');
+      }
+    },
+    [settings.sptVersion, handleInstallMod, showToast]
+  );
 
   const handleReorderMods = useCallback((reorderedMods: InstalledMod[]) => {
     setInstalledMods(reorderedMods);
@@ -929,107 +916,6 @@ export const App: React.FC = () => {
     return true;
   };
 
-  // Tactical Conflict Matrix Handlers
-  const handleRefreshConflictReport = () => {
-    showToast('Matrix Scanned', 'Dependency graph and collision index re-analyzed.', 'info');
-  };
-
-  const handlePrioritizeMod = (modId: string, newOrder: number) => {
-    setInstalledMods((prev) => prev.map((m) => (m.id === modId ? { ...m, loadOrder: newOrder } : m)));
-    showToast('Priority Updated', `Mod load sequence updated to #${newOrder}.`, 'success');
-  };
-
-  const handleEnablePrereqMod = (modId: string) => {
-    handleToggleMod(modId);
-    showToast('Mod Enabled', 'Prerequisite mod activated.', 'success');
-  };
-
-  const handleInstallMissingPrereq = async (forgeModId?: number, modName?: string) => {
-    if (forgeModId) {
-      try {
-        const mod = await apiService.getMod(forgeModId);
-        if (mod) {
-          handleInstallMod(mod);
-          return;
-        }
-      } catch {
-        // ignore
-      }
-    }
-    setActiveTab('browse');
-    showToast('Locate Prerequisite', `Searching Forge catalog for ${modName || 'required mod'}...`, 'info');
-  };
-
-  const handleAutoFixAllSafeConflicts = async () => {
-    const disabledPrereqs = conflictReport.missingPrerequisites.filter((p) => p.isInstalledButDisabled);
-    const idsToEnable = new Set(disabledPrereqs.map((p) => p.requiredModId));
-    const targets = installedMods.filter((m) => idsToEnable.has(m.id) && m.isDisabled);
-
-    if (targets.length === 0) {
-      showToast(
-        'No Auto-Fixable Issues',
-        'No disabled installed prerequisites were found. Remaining conflicts require manual review.',
-        'info'
-      );
-      return;
-    }
-
-    const bridge = getDesktopBridge();
-    const updatedPathMap = new Map<string, { serverPath?: string; clientPath?: string; clientPaths?: string[] }>();
-
-    if (bridge?.toggleDisableMod) {
-      for (const m of targets) {
-        try {
-          const res = await bridge.toggleDisableMod({
-            sptDirectory: settings.sptDirectory,
-            serverPath: m.serverPath,
-            clientPath: m.clientPath,
-            clientPaths: m.clientPaths || [],
-            disable: false,
-          });
-          if (res?.success) {
-            updatedPathMap.set(m.id, {
-              serverPath: res.serverPath || undefined,
-              clientPath: res.clientPath || undefined,
-              clientPaths: res.clientPaths || undefined,
-            });
-          }
-        } catch (err) {
-          console.error('Auto-fix enable failed for', m.name, err);
-        }
-      }
-    }
-
-    setInstalledMods((prev) => {
-      const next = prev.map((m) => {
-        if (!idsToEnable.has(m.id) || !m.isDisabled) return m;
-        const resPath = updatedPathMap.get(m.id);
-        return {
-          ...m,
-          isDisabled: false,
-          serverPath: resPath?.serverPath ?? m.serverPath?.replace(/\.disabled$/i, ''),
-          clientPath: resPath?.clientPath ?? m.clientPath?.replace(/\.disabled$/i, ''),
-          clientPaths: resPath?.clientPaths ?? m.clientPaths?.map((p) => p.replace(/\.disabled$/i, '')),
-        };
-      });
-      storageService.saveInstalledMods(next);
-      return next;
-    });
-
-    showToast(
-      'Safe Auto-Fix Applied',
-      `Re-enabled ${targets.length} disabled prerequisite mod${targets.length > 1 ? 's' : ''} on disk.`,
-      'success'
-    );
-  };
-
-  const handleIgnoreCollisionItem = (collisionId: string) => {
-    const updated = [...ignoredConflicts, collisionId];
-    setIgnoredConflicts(updated);
-    storageService.saveIgnoredConflicts(updated);
-    showToast('Collision Ignored', 'Collision hidden from active matrix alerts.', 'info');
-  };
-
   // Diagnostics Export
   const handleExportDiagnostics = () => {
     const diagnostics = {
@@ -1045,8 +931,6 @@ export const App: React.FC = () => {
         version: m.version,
         disabled: m.isDisabled,
       })),
-      profiles: profiles.map((p) => p.name),
-      conflictsCount: conflictReport.totalIssuesCount,
     };
 
     const blob = new Blob([JSON.stringify(diagnostics, null, 2)], { type: 'application/json' });
@@ -1061,8 +945,8 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#121418] text-[#E8EAEE]">
-      {/* Titlebar */}
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Slim Frameless Window Drag Strip */}
       <CustomTitleBar
         theme={settings.theme}
         onToggleTheme={() =>
@@ -1094,126 +978,38 @@ export const App: React.FC = () => {
         }}
       />
 
-      {/* Header */}
-      <Header
-        settings={settings}
-        onUpdateSettings={handleUpdateSettings}
-        onPickDirectory={handlePickDirectory}
-        onRescanMods={(customPath) => handleRescanDirectory(customPath, true)}
-        isScanningMods={isScanningMods}
-        onLaunchSpt={() => setIsLauncherOpen(true)}
-        onOpenDownloadModal={() => setIsDownloadModalOpen(true)}
-        profiles={profiles}
-        onSelectProfile={handleSelectProfile}
-        onCreateProfile={handleCreateProfile}
-        onOpenProfilesTab={() => setActiveTab('profiles')}
-        isServerRunning={isSptServerRunning}
-      />
+      {/* Two-Zone Workspace Shell: Left Sidebar + Main Column */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <Sidebar
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          installedCount={installedMods.length}
+          updatesCount={updatesAvailableCount}
+          queue={queue}
+          statusText={statusText}
+          isScanningMods={isScanningMods}
+          onOpenQueue={() => setIsQueueOpen(true)}
+          onRescanMods={() => handleRescanDirectory(settings.sptDirectory, true)}
+          onOpenDownloadModal={() => setIsDownloadModalOpen(true)}
+        />
 
-      {/* Navigation Tabs */}
-      <div className="bg-[#181B20] border-b border-[#23272E] px-4 pt-1 flex items-center gap-1 shrink-0">
-        <button
-          onClick={() => setActiveTab('browse')}
-          className={`px-4 py-2 text-[13px] font-semibold transition-colors border-b-2 cursor-pointer ${
-            activeTab === 'browse'
-              ? 'text-[#EA580C] border-[#EA580C]'
-              : 'text-[#9AA3AF] hover:text-[#E8EAEE] border-transparent'
-          }`}
-          type="button"
-        >
-          Browse Mods
-        </button>
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+          {/* Slim Contextual Workspace Bar */}
+          <Header
+            activeTab={activeTab}
+            settings={settings}
+            onUpdateSettings={handleUpdateSettings}
+            onPickDirectory={handlePickDirectory}
+            onRescanMods={(customPath) => handleRescanDirectory(customPath, true)}
+            isScanningMods={isScanningMods}
+            onLaunchSpt={() => setIsLauncherOpen(true)}
+            onOpenSettingsTab={() => setActiveTab('settings')}
+            onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+            isServerRunning={isSptServerRunning}
+          />
 
-        <button
-          onClick={() => setActiveTab('addons')}
-          className={`px-4 py-2 text-[13px] font-semibold transition-colors border-b-2 flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'addons'
-              ? 'text-[#EA580C] border-[#EA580C]'
-              : 'text-[#9AA3AF] hover:text-[#E8EAEE] border-transparent'
-          }`}
-          type="button"
-        >
-          <Puzzle className="w-3.5 h-3.5" />
-          <span>Addons</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('installed')}
-          className={`px-4 py-2 text-[13px] font-semibold transition-colors border-b-2 flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'installed'
-              ? 'text-[#EA580C] border-[#EA580C]'
-              : 'text-[#9AA3AF] hover:text-[#E8EAEE] border-transparent'
-          }`}
-          type="button"
-        >
-          <span>Installed Mods</span>
-          <span className="bg-[#20252D] text-[#9AA3AF] text-[11px] font-mono px-1.5 py-0.2 rounded-full">
-            {installedMods.length}
-          </span>
-          {conflictReport.totalIssuesCount > 0 && (
-            <span className="w-2 h-2 rounded-full bg-[#F59E0B]" title="Active conflicts detected" />
-          )}
-        </button>
-
-        <button
-          onClick={() => setActiveTab('profiles')}
-          className={`px-4 py-2 text-[13px] font-semibold transition-colors border-b-2 flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'profiles'
-              ? 'text-[#EA580C] border-[#EA580C]'
-              : 'text-[#9AA3AF] hover:text-[#E8EAEE] border-transparent'
-          }`}
-          type="button"
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>Profiles & Loadouts</span>
-          <span className="bg-[#20252D] text-[#9AA3AF] text-[11px] font-mono px-1.5 py-0.2 rounded-full">
-            {profiles.length}
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('conflicts')}
-          className={`px-4 py-2 text-[13px] font-semibold transition-colors border-b-2 flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'conflicts'
-              ? 'text-[#EA580C] border-[#EA580C]'
-              : 'text-[#9AA3AF] hover:text-[#E8EAEE] border-transparent'
-          }`}
-          type="button"
-        >
-          <ShieldAlert className="w-3.5 h-3.5" />
-          <span>Conflict Matrix</span>
-          {conflictReport.totalIssuesCount > 0 ? (
-            <span
-              className={`text-[11px] font-mono font-bold px-1.5 py-0.2 rounded-full ${
-                conflictReport.circularCount > 0
-                  ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 animate-pulse'
-                  : conflictReport.criticalCount > 0
-                  ? 'bg-red-500/20 text-red-300 border border-red-500/40 animate-pulse'
-                  : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-              }`}
-            >
-              {conflictReport.totalIssuesCount}
-            </span>
-          ) : (
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="Zero conflicts" />
-          )}
-        </button>
-
-        <button
-          onClick={() => setActiveTab('settings')}
-          className={`px-4 py-2 text-[13px] font-semibold transition-colors border-b-2 cursor-pointer ${
-            activeTab === 'settings'
-              ? 'text-[#EA580C] border-[#EA580C]'
-              : 'text-[#9AA3AF] hover:text-[#E8EAEE] border-transparent'
-          }`}
-          type="button"
-        >
-          Settings
-        </button>
-      </div>
-
-      {/* Main Tab Content */}
-      <main className="flex-1 overflow-hidden flex flex-col bg-[#121418]">
+          {/* Main Tab Content */}
+          <main className="flex-1 overflow-hidden flex flex-col bg-[var(--bg-canvas)]">
         {activeTab === 'browse' && (
           <BrowseModsTab
             sptVersion={settings.sptVersion}
@@ -1252,7 +1048,6 @@ export const App: React.FC = () => {
         {activeTab === 'installed' && (
           <InstalledModsTab
             installedMods={sortedInstalledMods}
-            collisions={conflictReport.collisions}
             sptVersion={settings.sptVersion}
             serverModPath={settings.serverModPath}
             clientModPath={settings.clientModPath}
@@ -1263,48 +1058,18 @@ export const App: React.FC = () => {
             onUninstallMod={handleUninstallMod}
             onUpdateMod={handleUpdateMod}
             onEditConfigs={setSelectedModForConfig}
-            onNavigateConflicts={() => setActiveTab('conflicts')}
             onEnableAll={handleEnableAll}
             onDisableAll={handleDisableAll}
             onUninstallAll={handleUninstallAll}
-            onCheckUpdates={handleCheckUpdates}
+            onCheckUpdates={() => handleCheckUpdates(false)}
             onOpenFolder={handleOpenFolder}
             onReorderMods={handleReorderMods}
             onUpdateModTags={handleUpdateModTags}
             onBulkEnable={handleBulkEnableMods}
             onBulkDisable={handleBulkDisableMods}
             onBulkUninstall={handleBulkUninstallMods}
+            onInstallMissingDependency={handleInstallMissingDependency}
             onShowToast={showToast}
-          />
-        )}
-
-        {activeTab === 'profiles' && (
-          <ProfilesTab
-            profiles={profiles}
-            activeProfileId={settings.activeProfileId}
-            installedMods={installedMods}
-            sptVersion={settings.sptVersion}
-            sptDirectory={settings.sptDirectory}
-            onSelectProfile={handleSelectProfile}
-            onCreateProfile={handleCreateProfile}
-            onUpdateProfile={handleUpdateProfile}
-            onDeleteProfile={handleDeleteProfile}
-            onBatchDownloadMods={handleBatchDownloadMissingMods}
-            onShowToast={showToast}
-          />
-        )}
-
-        {activeTab === 'conflicts' && (
-          <ConflictMatrixTab
-            installedMods={installedMods}
-            conflictReport={conflictReport}
-            onRefreshReport={handleRefreshConflictReport}
-            onDisableMod={handleToggleMod}
-            onEnableMod={handleEnablePrereqMod}
-            onPrioritizeMod={handlePrioritizeMod}
-            onIgnoreCollision={handleIgnoreCollisionItem}
-            onInstallMissingDependency={handleInstallMissingPrereq}
-            onAutoFixAll={handleAutoFixAllSafeConflicts}
           />
         )}
 
@@ -1344,16 +1109,9 @@ export const App: React.FC = () => {
             onShowToast={showToast}
           />
         )}
-      </main>
-
-      {/* Status Bar */}
-      <StatusBar
-        statusText={statusText}
-        queue={queue}
-        onOpenQueue={() => setIsQueueOpen(true)}
-        conflictCount={conflictReport.totalIssuesCount}
-        onNavigateConflicts={() => setActiveTab('conflicts')}
-      />
+          </main>
+        </div>
+      </div>
 
       {/* Modals */}
       <InstallQueueModal
@@ -1477,11 +1235,11 @@ export const App: React.FC = () => {
                 handleRescanDirectory(trimmed, true);
               }
             }}
-            className="bg-[#181B20] border border-[#2A2F38] rounded-xl w-full max-w-md shadow-2xl overflow-hidden"
+            className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl w-full max-w-md shadow-2xl overflow-hidden"
           >
-            <div className="px-5 py-3.5 border-b border-[#23272E]">
-              <h3 className="text-sm font-bold text-[#E8EAEE]">Set SPT Root Directory</h3>
-              <p className="text-xs text-[#9AA3AF] mt-0.5">
+            <div className="px-5 py-4 border-b border-[var(--border-subtle)]">
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">Set SPT Root Directory</h3>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                 Enter the folder path containing your Single Player Tarkov installation.
               </p>
             </div>
@@ -1492,20 +1250,20 @@ export const App: React.FC = () => {
                 value={manualPathInput}
                 onChange={(e) => setManualPathInput(e.target.value)}
                 placeholder="D:\Games\SPT-4.0"
-                className="w-full bg-[#0E1013] border border-[#2A2F38] focus:border-[#EA580C] rounded-md px-3 py-2 text-xs font-mono text-[#E8EAEE] focus:outline-none"
+                className="w-full bg-[var(--bg-input)] border border-[var(--border-strong)] focus:border-[var(--accent-bright)] rounded-lg px-3 py-2 text-xs font-mono text-[var(--text-primary)] focus:outline-none"
               />
             </div>
-            <div className="px-5 py-3 bg-[#14161B] border-t border-[#23272E] flex justify-end gap-2">
+            <div className="px-5 py-3 bg-[var(--bg-sidebar)] border-t border-[var(--border-subtle)] flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setIsManualPathModalOpen(false)}
-                className="px-3.5 py-1.5 rounded-md bg-[#20252D] hover:bg-[#2A2F38] text-xs font-medium text-[#E8EAEE] cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-3.5 py-1.5 rounded-md bg-[#EA580C] hover:bg-[#F97316] text-xs font-semibold text-white cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-bright)] text-xs font-semibold text-white cursor-pointer transition-colors"
               >
                 Save Directory
               </button>
@@ -1513,6 +1271,26 @@ export const App: React.FC = () => {
           </form>
         </div>
       )}
+
+      <CommandPaletteModal
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        installedMods={sortedInstalledMods}
+        theme={settings.theme}
+        isServerRunning={isSptServerRunning}
+        onNavigateTab={setActiveTab}
+        onLaunchSpt={() => setIsLauncherOpen(true)}
+        onCheckUpdates={() => handleCheckUpdates(false)}
+        onRescanDirectory={() => handleRescanDirectory(settings.sptDirectory, true)}
+        onOpenQueue={() => setIsQueueOpen(true)}
+        onPickDirectory={handlePickDirectory}
+        onToggleTheme={() =>
+          handleUpdateSettings({ theme: settings.theme === 'light' ? 'dark' : 'light' })
+        }
+        onOpenExportMods={() => setIsExportModsModalOpen(true)}
+        onEditModConfig={setSelectedModForConfig}
+        onToggleMod={handleToggleMod}
+      />
 
       <TacticalConfirmModal {...confirmModalProps} />
 

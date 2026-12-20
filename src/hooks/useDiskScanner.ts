@@ -9,7 +9,7 @@ interface UseDiskScannerParams {
   settings: SettingsState;
   onUpdateSettings: (partial: Partial<SettingsState>) => void;
   setInstalledMods: React.Dispatch<React.SetStateAction<InstalledMod[]>>;
-  setProfiles: React.Dispatch<React.SetStateAction<ModProfile[]>>;
+  setProfiles?: React.Dispatch<React.SetStateAction<ModProfile[]>>;
   setStatusText: (text: string) => void;
   showToast: ShowToastFn;
   onRequestManualDirectory?: () => void;
@@ -184,18 +184,20 @@ export function useDiskScanner({
             return enriched;
           });
 
-          setProfiles((prevProfiles) => {
-            const enabledIds = diskMods
-              .filter((m) => !m.isDisabled && m.id)
-              .map((m) => String(m.id));
-            const updatedProfiles = prevProfiles.map((p) =>
-              p.id === settings.activeProfileId
-                ? { ...p, enabledModIds: enabledIds, updatedAt: Date.now() }
-                : p
-            );
-            storageService.saveProfiles(updatedProfiles);
-            return updatedProfiles;
-          });
+          if (setProfiles) {
+            setProfiles((prevProfiles) => {
+              const enabledIds = diskMods
+                .filter((m) => !m.isDisabled && m.id)
+                .map((m) => String(m.id));
+              const updatedProfiles = prevProfiles.map((p) =>
+                p.id === settings.activeProfileId
+                  ? { ...p, enabledModIds: enabledIds, updatedAt: Date.now() }
+                  : p
+              );
+              storageService.saveProfiles(updatedProfiles);
+              return updatedProfiles;
+            });
+          }
 
           if (layoutWarningText) {
             showToast('SPT Layout Warning', layoutWarningText, 'warning');

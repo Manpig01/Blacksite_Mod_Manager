@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   X,
   Download,
@@ -6,10 +6,8 @@ import {
   Check,
   FileJson,
   FileSpreadsheet,
-  CheckSquare,
   FileText,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react';
 import { InstalledMod } from '../types';
 import { APP_FULL_TITLE, APP_VERSION } from '../constants/appVersion';
@@ -40,7 +38,15 @@ export const ExportModsModal: React.FC<ExportModsModalProps> = ({
   const [includeConfigs, setIncludeConfigs] = useState(true);
   const [copied, setCopied] = useState(false);
 
-  // Target mods list based on scope
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   const targetMods = useMemo(() => {
     let list: InstalledMod[] = [];
     if (scope === 'selected' && hasSelection) {
@@ -51,7 +57,6 @@ export const ExportModsModal: React.FC<ExportModsModalProps> = ({
       list = installedMods;
     }
 
-    // Stable sort by load order or name
     return [...list].sort((a, b) => {
       const orderA = a.loadOrder ?? 9999;
       const orderB = b.loadOrder ?? 9999;
@@ -60,7 +65,6 @@ export const ExportModsModal: React.FC<ExportModsModalProps> = ({
     });
   }, [installedMods, scope, selectedModIds, hasSelection]);
 
-  // Generate JSON Payload
   const jsonPayload = useMemo(() => {
     const data = {
       manifestVersion: '1.0.0',
@@ -97,10 +101,11 @@ export const ExportModsModal: React.FC<ExportModsModalProps> = ({
         item.dependencies = m.dependencies || [];
 
         if (includeConfigs) {
-          item.configFiles = m.configFiles?.map((c) => ({
-            fileName: c.fileName,
-            relativePath: c.relativePath,
-          })) || [];
+          item.configFiles =
+            m.configFiles?.map((c) => ({
+              fileName: c.fileName,
+              relativePath: c.relativePath,
+            })) || [];
         }
 
         return item;
@@ -110,7 +115,6 @@ export const ExportModsModal: React.FC<ExportModsModalProps> = ({
     return JSON.stringify(data, null, 2);
   }, [targetMods, scope, includePaths, includeTags, includeConfigs]);
 
-  // Generate CSV Payload (RFC 4180 compliant)
   const csvPayload = useMemo(() => {
     const escapeCsv = (val: string | number | undefined | null) => {
       if (val === undefined || val === null) return '""';
@@ -180,7 +184,6 @@ export const ExportModsModal: React.FC<ExportModsModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Handle Download File
   const handleDownload = () => {
     try {
       const mime = format === 'json' ? 'application/json' : 'text/csv;charset=utf-8;';
@@ -198,25 +201,24 @@ export const ExportModsModal: React.FC<ExportModsModalProps> = ({
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
 
-      onShowToast(
-        'Export Successful',
-        `Saved ${targetMods.length} mod records to ${filename}.`,
-        'success'
-      );
+      onShowToast('Export Successful', `Saved ${targetMods.length} mod records to ${filename}.`, 'success');
       onClose();
     } catch (err: any) {
       onShowToast('Export Failed', err?.message || 'Could not trigger file download.', 'error');
     }
   };
 
-  // Handle Copy to Clipboard
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(activePayload);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-      onShowToast('Copied to Clipboard', `Copied ${targetMods.length} mod records in ${format.toUpperCase()} format.`, 'info');
-    } catch (err) {
+      onShowToast(
+        'Copied to Clipboard',
+        `Copied ${targetMods.length} mod records in ${format.toUpperCase()} format.`,
+        'info'
+      );
+    } catch {
       onShowToast('Copy Failed', 'Clipboard access denied or unavailable.', 'error');
     }
   };
@@ -226,84 +228,84 @@ export const ExportModsModal: React.FC<ExportModsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-fade-in"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-[#16191E] border border-[#2A2F38] rounded-xl w-full max-w-3xl flex flex-col shadow-2xl max-h-[90vh] overflow-hidden text-[#E8EAEE]">
+      <div className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl w-full max-w-3xl flex flex-col shadow-2xl max-h-[90vh] overflow-hidden text-[var(--text-primary)]">
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#23272E] bg-[#121418]">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-[#EA580C]/15 border border-[#EA580C]/30 text-[#EA580C]">
-              <Download className="w-5 h-5" />
+            <div className="w-8 h-8 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-bright)] flex items-center justify-center">
+              <Download className="w-4 h-4" />
             </div>
             <div>
-              <h2 id="export-modal-title" className="text-base font-bold text-white tracking-tight">
+              <h2 id="export-modal-title" className="text-sm font-semibold text-[var(--text-primary)] tracking-tight">
                 Export Installed Mods
               </h2>
-              <p className="text-xs text-[#9AA3AF] mt-0.5">
-                Generate a structured manifest or spreadsheet of your Single Player Tarkov loadout
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                Generate a structured JSON manifest or CSV spreadsheet of your loadout
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="text-[#9AA3AF] hover:text-white p-1.5 rounded-md hover:bg-[#20252D] transition-colors cursor-pointer"
+            className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
             title="Close (Esc)"
             type="button"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {/* Top Options Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {/* Format Selector */}
-            <div className="bg-[#0E1013] border border-[#23272E] rounded-lg p-3.5">
-              <label className="block text-xs font-semibold text-[#9AA3AF] uppercase tracking-wider mb-2">
+            <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl p-3.5">
+              <label className="block text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2">
                 Export Format
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setFormat('json')}
-                  className={`flex items-center gap-2.5 px-3 py-2 rounded-md border text-left cursor-pointer transition-all ${
+                  className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border text-left cursor-pointer transition-colors ${
                     format === 'json'
-                      ? 'bg-[#EA580C]/20 border-[#EA580C] text-white shadow-xs'
-                      : 'bg-[#181B20] border-[#2A2F38] text-[#9AA3AF] hover:text-white hover:border-[#3E4552]'
+                      ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--text-primary)]'
+                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <FileJson className={`w-4 h-4 ${format === 'json' ? 'text-[#EA580C]' : 'text-[#6B7480]'}`} />
+                  <FileJson className={`w-4 h-4 ${format === 'json' ? 'text-[var(--accent-bright)]' : 'text-[var(--text-muted)]'}`} />
                   <div>
-                    <div className="text-xs font-bold leading-tight">JSON Manifest</div>
-                    <div className="text-[10px] text-[#9AA3AF] leading-tight mt-0.5">Full backup & configs</div>
+                    <div className="text-xs font-semibold leading-tight">JSON Manifest</div>
+                    <div className="text-[10.5px] text-[var(--text-muted)] leading-tight mt-0.5">Full backup</div>
                   </div>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setFormat('csv')}
-                  className={`flex items-center gap-2.5 px-3 py-2 rounded-md border text-left cursor-pointer transition-all ${
+                  className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border text-left cursor-pointer transition-colors ${
                     format === 'csv'
-                      ? 'bg-[#EA580C]/20 border-[#EA580C] text-white shadow-xs'
-                      : 'bg-[#181B20] border-[#2A2F38] text-[#9AA3AF] hover:text-white hover:border-[#3E4552]'
+                      ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--text-primary)]'
+                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <FileSpreadsheet className={`w-4 h-4 ${format === 'csv' ? 'text-[#EA580C]' : 'text-[#6B7480]'}`} />
+                  <FileSpreadsheet className={`w-4 h-4 ${format === 'csv' ? 'text-[var(--accent-bright)]' : 'text-[var(--text-muted)]'}`} />
                   <div>
-                    <div className="text-xs font-bold leading-tight">CSV Spreadsheet</div>
-                    <div className="text-[10px] text-[#9AA3AF] leading-tight mt-0.5">Excel & Discord sharing</div>
+                    <div className="text-xs font-semibold leading-tight">CSV Sheet</div>
+                    <div className="text-[10.5px] text-[var(--text-muted)] leading-tight mt-0.5">Excel & sharing</div>
                   </div>
                 </button>
               </div>
             </div>
 
             {/* Scope Selector */}
-            <div className="bg-[#0E1013] border border-[#23272E] rounded-lg p-3.5">
-              <label className="block text-xs font-semibold text-[#9AA3AF] uppercase tracking-wider mb-2">
+            <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl p-3.5">
+              <label className="block text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2">
                 Export Scope
               </label>
               <div className="flex items-center gap-1.5 flex-wrap">
@@ -311,132 +313,131 @@ export const ExportModsModal: React.FC<ExportModsModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setScope('selected')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition-all cursor-pointer ${
+                    className={`h-8 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                       scope === 'selected'
-                        ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                        : 'bg-[#181B20] border-[#2A2F38] text-[#9AA3AF] hover:text-white'
+                        ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    Selected Only ({selectedModIds.size})
+                    Selected ({selectedModIds.size})
                   </button>
                 )}
 
                 <button
                   type="button"
                   onClick={() => setScope('all')}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition-all cursor-pointer ${
+                  className={`h-8 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                     scope === 'all'
-                      ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                      : 'bg-[#181B20] border-[#2A2F38] text-[#9AA3AF] hover:text-white'
+                      ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  All Installed ({installedMods.length})
+                  All ({installedMods.length})
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setScope('enabled')}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition-all cursor-pointer ${
+                  className={`h-8 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                     scope === 'enabled'
-                      ? 'bg-[#EA580C] text-white border-[#EA580C]'
-                      : 'bg-[#181B20] border-[#2A2F38] text-[#9AA3AF] hover:text-white'
+                      ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  Active Only ({installedMods.filter((m) => !m.isDisabled).length})
+                  Active ({installedMods.filter((m) => !m.isDisabled).length})
                 </button>
               </div>
             </div>
           </div>
 
           {/* Granular Field Inclusions */}
-          <div className="bg-[#0E1013] border border-[#23272E] rounded-lg p-3.5 flex items-center justify-between flex-wrap gap-4 text-xs">
-            <span className="font-semibold text-[#9AA3AF]">Include in Export:</span>
+          <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl p-3.5 flex items-center justify-between flex-wrap gap-4 text-xs">
+            <span className="font-semibold text-[var(--text-secondary)]">Include in Export:</span>
             <div className="flex items-center gap-5 flex-wrap">
-              <label className="flex items-center gap-2 cursor-pointer select-none text-[#E8EAEE] hover:text-white">
+              <label className="flex items-center gap-2 cursor-pointer select-none text-[var(--text-primary)]">
                 <input
                   type="checkbox"
                   checked={includePaths}
                   onChange={(e) => setIncludePaths(e.target.checked)}
-                  className="rounded border-[#2A2F38] bg-[#181B20] text-[#EA580C] focus:ring-0 focus:ring-offset-0 cursor-pointer"
+                  className="accent-[var(--accent)] cursor-pointer"
                 />
                 <span>Local File Paths</span>
               </label>
 
-              <label className="flex items-center gap-2 cursor-pointer select-none text-[#E8EAEE] hover:text-white">
+              <label className="flex items-center gap-2 cursor-pointer select-none text-[var(--text-primary)]">
                 <input
                   type="checkbox"
                   checked={includeTags}
                   onChange={(e) => setIncludeTags(e.target.checked)}
-                  className="rounded border-[#2A2F38] bg-[#181B20] text-[#EA580C] focus:ring-0 focus:ring-offset-0 cursor-pointer"
+                  className="accent-[var(--accent)] cursor-pointer"
                 />
-                <span>Custom Organization Tags</span>
+                <span>Custom Tags</span>
               </label>
 
-              <label className="flex items-center gap-2 cursor-pointer select-none text-[#E8EAEE] hover:text-white">
+              <label className="flex items-center gap-2 cursor-pointer select-none text-[var(--text-primary)]">
                 <input
                   type="checkbox"
                   checked={includeConfigs}
                   onChange={(e) => setIncludeConfigs(e.target.checked)}
-                  className="rounded border-[#2A2F38] bg-[#181B20] text-[#EA580C] focus:ring-0 focus:ring-offset-0 cursor-pointer"
+                  className="accent-[var(--accent)] cursor-pointer"
                 />
-                <span>Config Files Manifest</span>
+                <span>Config Files</span>
               </label>
             </div>
           </div>
 
           {/* Live Code Preview Section */}
-          <div className="border border-[#23272E] rounded-lg overflow-hidden bg-[#0A0C0E]">
-            <div className="flex items-center justify-between px-4 py-2 bg-[#121418] border-b border-[#23272E] text-xs">
-              <div className="flex items-center gap-2 text-[#9AA3AF]">
-                <FileText className="w-3.5 h-3.5 text-[#EA580C]" />
-                <span className="font-medium text-white">Live Payload Preview</span>
-                <span className="text-[#6B7480]">·</span>
+          <div className="border border-[var(--border-subtle)] rounded-xl overflow-hidden bg-[var(--bg-input)]">
+            <div className="flex items-center justify-between px-4 py-2 bg-[var(--bg-sidebar)] border-b border-[var(--border-subtle)] text-xs">
+              <div className="flex items-center gap-2 text-[var(--text-muted)]">
+                <FileText className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+                <span className="font-semibold text-[var(--text-primary)]">Live Preview</span>
+                <span>·</span>
                 <span className="font-mono tabular-nums">{targetMods.length} mods</span>
-                <span className="text-[#6B7480]">·</span>
+                <span>·</span>
                 <span className="font-mono tabular-nums">{payloadLines} lines</span>
-                <span className="text-[#6B7480]">·</span>
+                <span>·</span>
                 <span className="font-mono tabular-nums">{formattedSize}</span>
               </div>
 
               <button
                 type="button"
                 onClick={handleCopy}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#20252D] hover:bg-[#2A2F38] text-[#E8EAEE] hover:text-white transition-colors cursor-pointer text-[11px] font-medium"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] transition-colors cursor-pointer text-[11px] font-medium"
                 title="Copy raw payload to clipboard"
               >
                 {copied ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-[#22C55E]" />
-                    <span className="text-[#22C55E]">Copied</span>
+                    <Check className="w-3.5 h-3.5 text-[var(--green-bright)]" />
+                    <span className="text-[var(--green-bright)]">Copied</span>
                   </>
                 ) : (
                   <>
-                    <Copy className="w-3.5 h-3.5 text-[#9AA3AF]" />
+                    <Copy className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                     <span>Copy Text</span>
                   </>
                 )}
               </button>
             </div>
 
-            {/* Monospace Code View Area */}
-            <div className="p-3.5 font-mono text-[11px] text-[#A6ACCD] overflow-x-auto max-h-[220px] overflow-y-auto leading-relaxed select-text scrollbar-thin">
+            <div className="p-3.5 font-mono text-[11px] text-[var(--text-secondary)] overflow-x-auto max-h-[220px] overflow-y-auto leading-relaxed select-text">
               <pre className="whitespace-pre">{activePayload}</pre>
             </div>
           </div>
         </div>
 
         {/* Modal Footer */}
-        <div className="flex items-center justify-between px-6 py-4 border-t border-[#23272E] bg-[#121418]">
-          <div className="text-xs text-[#9AA3AF] flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[#22C55E]" />
-            <span>Ready for offline backup or sharing. Zero external network transfer.</span>
+        <div className="flex items-center justify-between px-5 py-3.5 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] gap-3 flex-wrap">
+          <div className="text-xs text-[var(--text-muted)] flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[var(--green-bright)] shrink-0" />
+            <span>Generated locally. Zero external network transfer.</span>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-md bg-[#20252D] hover:bg-[#2A2F38] text-[#E8EAEE] text-xs font-semibold transition-colors cursor-pointer"
+              className="h-8 px-3.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-xs font-medium transition-colors cursor-pointer"
             >
               Cancel
             </button>
@@ -444,18 +445,18 @@ export const ExportModsModal: React.FC<ExportModsModalProps> = ({
             <button
               type="button"
               onClick={handleCopy}
-              className="px-4 py-2 rounded-md bg-[#20252D] hover:bg-[#2A2F38] text-[#E8EAEE] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border border-[#2A2F38]"
+              className="h-8 px-3.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer border border-[var(--border-subtle)]"
             >
-              {copied ? <Check className="w-4 h-4 text-[#22C55E]" /> : <Copy className="w-4 h-4" />}
+              {copied ? <Check className="w-3.5 h-3.5 text-[var(--green-bright)]" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Copied' : 'Copy'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleDownload}
-              className="px-5 py-2 rounded-md bg-[#EA580C] hover:bg-[#F97316] text-white text-xs font-bold flex items-center gap-2 transition-all cursor-pointer shadow-md hover:shadow-orange-950"
+              className="h-8 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-bright)] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Download className="w-4 h-4" />
+              <Download className="w-3.5 h-3.5" />
               <span>Download {format.toUpperCase()}</span>
             </button>
           </div>

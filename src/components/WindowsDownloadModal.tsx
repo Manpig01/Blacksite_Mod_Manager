@@ -3,7 +3,6 @@ import { useAppEmblem } from '../hooks/useAppEmblem';
 import {
   X,
   Download,
-  Monitor,
   CheckCircle2,
   HardDrive,
   ExternalLink,
@@ -11,11 +10,8 @@ import {
   Copy,
   Check,
   FolderGit2,
-  Cpu,
-  Layers,
   Sparkles,
 } from 'lucide-react';
-
 import { EmblemUploader } from './EmblemUploader';
 import { APP_VERSION } from '../constants/appVersion';
 
@@ -37,7 +33,6 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
   const { emblemSrc, defaultEmblem, fallbackEmblem } = useAppEmblem();
 
-  // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
@@ -67,13 +62,16 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs animate-fade-in"
+      onClick={onClose}
+    >
       <div
-        className="bg-[#181B20] border border-[#2B303C] rounded-xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
+        className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh] text-[var(--text-primary)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header Bar */}
-        <div className="px-5 py-4 border-b border-[#23272E] flex items-center justify-between bg-[#14161B]">
+        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-sidebar)]">
           <div className="flex items-center gap-3">
             <img
               src={emblemSrc}
@@ -85,61 +83,65 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
                 }
               }}
               alt="Blacksite Shield"
-              className="w-10 h-10 object-contain drop-shadow rounded"
+              className="w-9 h-9 object-contain rounded"
             />
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-[#E8EAEE] tracking-tight">
+                <h3 className="text-sm font-semibold text-[var(--text-primary)] tracking-tight">
                   Windows Desktop Application
                 </h3>
-                <span className="text-[11px] font-mono text-[#EA580C] bg-[#EA580C]/10 border border-[#EA580C]/30 px-2 py-0.5 rounded">
+                <span className="text-[11px] font-mono text-[var(--accent-bright)] bg-[var(--accent-soft)] border border-[var(--accent-border)] px-1.5 py-0.5 rounded">
                   v{appVersion} .EXE
                 </span>
               </div>
-              <p className="text-xs text-[#9AA3AF]">
-                Standalone desktop client with automated GitHub Releases on push
+              <p className="text-xs text-[var(--text-secondary)]">
+                Standalone desktop client with automated GitHub Releases
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="text-[#9AA3AF] hover:text-[#E8EAEE] p-1.5 rounded-md hover:bg-[#20252D] transition-colors cursor-pointer"
-            title="Close modal"
+            type="button"
+            className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+            title="Close (Esc)"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Tab Controls */}
-        <div className="px-5 pt-2 border-b border-[#23272E] bg-[#16181D] flex items-center gap-2">
+        <div className="px-5 pt-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center gap-2">
           <button
+            type="button"
             onClick={() => setActiveTab('downloads')}
             className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
               activeTab === 'downloads'
-                ? 'text-[#EA580C] border-[#EA580C]'
-                : 'text-[#9AA3AF] hover:text-[#E8EAEE] border-transparent'
+                ? 'text-[var(--accent-bright)] border-[var(--accent-bright)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border-transparent'
             }`}
           >
             <Download className="w-3.5 h-3.5" />
             <span>Download Binaries</span>
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('pipeline')}
             className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
               activeTab === 'pipeline'
-                ? 'text-[#EA580C] border-[#EA580C]'
-                : 'text-[#9AA3AF] hover:text-[#E8EAEE] border-transparent'
+                ? 'text-[var(--accent-bright)] border-[var(--accent-bright)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border-transparent'
             }`}
           >
             <FolderGit2 className="w-3.5 h-3.5" />
             <span>GitHub Actions CI/CD</span>
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('guide')}
             className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
               activeTab === 'guide'
-                ? 'text-[#EA580C] border-[#EA580C]'
-                : 'text-[#9AA3AF] hover:text-[#E8EAEE] border-transparent'
+                ? 'text-[var(--accent-bright)] border-[var(--accent-bright)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border-transparent'
             }`}
           >
             <HardDrive className="w-3.5 h-3.5" />
@@ -149,13 +151,12 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
 
         {/* Modal Body */}
         <div className="p-5 overflow-y-auto space-y-4">
-          {/* TAB 1: DOWNLOADS */}
           {activeTab === 'downloads' && (
             <div className="space-y-4">
               {/* Repository Selector */}
-              <div className="bg-[#121418] border border-[#23272E] rounded-lg p-3 text-xs flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-[#9AA3AF] shrink-0">
-                  <FolderGit2 className="w-4 h-4 text-[#EA580C]" />
+              <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl p-3 text-xs flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-[var(--text-secondary)] shrink-0">
+                  <FolderGit2 className="w-4 h-4 text-[var(--accent-bright)]" />
                   <span>GitHub Repository:</span>
                 </div>
                 <div className="flex-1 space-y-1">
@@ -164,15 +165,14 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
                     value={repoSlug}
                     onChange={(e) => setRepoSlug(e.target.value)}
                     placeholder="owner/repository"
-                    className={`w-full bg-[#181B20] border rounded px-2.5 py-1 text-xs text-[#E8EAEE] font-mono focus:outline-none ${
+                    className={`w-full bg-[var(--bg-surface)] border rounded-md px-2.5 py-1 text-xs text-[var(--text-primary)] font-mono focus:outline-none ${
                       isValidRepoSlug
-                        ? 'border-[#2B303C] focus:border-[#EA580C]'
-                        : 'border-amber-500/60 focus:border-amber-400'
+                        ? 'border-[var(--border-subtle)] focus:border-[var(--accent-bright)]'
+                        : 'border-[var(--danger-border)] focus:border-[var(--danger-bright)]'
                     }`}
-                    title="Target repository for GitHub Actions release downloads"
                   />
                   {!isValidRepoSlug && (
-                    <p className="text-[10px] text-amber-400">
+                    <p className="text-[10.5px] text-[var(--accent-bright)]">
                       Expected format: owner/repo (using {DEFAULT_REPO} until valid)
                     </p>
                   )}
@@ -181,7 +181,7 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
                   href={releaseBaseUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-xs text-[#EA580C] hover:text-[#F97316] flex items-center gap-1 shrink-0 font-medium"
+                  className="text-xs text-[var(--accent-bright)] hover:underline flex items-center gap-1 shrink-0 font-medium"
                 >
                   <span>Releases</span>
                   <ExternalLink className="w-3 h-3" />
@@ -190,22 +190,21 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
 
               {/* Dual Download Cards */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {/* 1. Setup Installer */}
-                <div className="bg-[#121418] border border-[#2B303C] hover:border-[#EA580C]/50 rounded-xl p-4 flex flex-col justify-between transition-all">
+                <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] hover:border-[var(--accent-border)] rounded-xl p-4 flex flex-col justify-between transition-colors">
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-[11px] font-semibold text-[#16A34A] bg-[#16A34A]/10 border border-[#16A34A]/30 px-2 py-0.5 rounded">
+                      <span className="text-[10.5px] font-semibold text-[var(--green-bright)] bg-[var(--green-soft)] border border-[var(--green-border)] px-2 py-0.5 rounded">
                         RECOMMENDED
                       </span>
-                      <span className="text-xs text-[#6B7480] font-mono">Windows 64-bit</span>
+                      <span className="text-xs text-[var(--text-muted)] font-mono">Windows x64</span>
                     </div>
-                    <h4 className="text-sm font-bold text-[#E8EAEE] mb-1">
+                    <h4 className="text-sm font-semibold text-[var(--text-primary)] mb-1">
                       Windows Setup Installer
                     </h4>
-                    <p className="text-xs text-[#9AA3AF] leading-relaxed mb-3">
-                      Standard NSIS installer. Automatically adds desktop & Start Menu shortcuts, manages application directories, and clean uninstallation.
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed mb-3">
+                      Standard NSIS installer with Start Menu shortcuts and clean uninstallation.
                     </p>
-                    <div className="text-[11px] text-[#6B7480] font-mono mb-4 break-all bg-[#181B20] p-1.5 rounded border border-[#23272E]">
+                    <div className="text-[11px] text-[var(--text-muted)] font-mono mb-4 break-all bg-[var(--bg-surface)] p-1.5 rounded-md border border-[var(--border-subtle)]">
                       Blacksite-Mod-Manager-Setup-{appVersion}.exe
                     </div>
                   </div>
@@ -215,19 +214,20 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
                       href={setupExeUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="w-full bg-[#EA580C] hover:bg-[#F97316] text-white text-xs font-semibold py-2 px-3 rounded-lg flex items-center justify-center gap-2 transition-colors shadow-sm cursor-pointer"
+                      className="w-full h-8 bg-[var(--accent)] hover:bg-[var(--accent-bright)] text-white text-xs font-semibold px-3 rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      <Download className="w-4 h-4" />
+                      <Download className="w-3.5 h-3.5" />
                       <span>Download Installer (.exe)</span>
                     </a>
                     <button
+                      type="button"
                       onClick={() => copyToClipboard(setupExeUrl, 'setup')}
-                      className="w-full bg-[#20252D] hover:bg-[#282F3A] text-[#9AA3AF] hover:text-[#E8EAEE] text-[11px] py-1 px-2 rounded flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="w-full h-7 bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-[11px] px-2 rounded-md flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       {copiedLink === 'setup' ? (
                         <>
-                          <Check className="w-3 h-3 text-[#16A34A]" />
-                          <span className="text-[#16A34A]">Copied direct URL</span>
+                          <Check className="w-3 h-3 text-[var(--green-bright)]" />
+                          <span className="text-[var(--green-bright)]">Copied direct URL</span>
                         </>
                       ) : (
                         <>
@@ -239,22 +239,21 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
                   </div>
                 </div>
 
-                {/* 2. Portable Standalone */}
-                <div className="bg-[#121418] border border-[#2B303C] hover:border-[#3B82F6]/50 rounded-xl p-4 flex flex-col justify-between transition-all">
+                <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-xl p-4 flex flex-col justify-between transition-colors">
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-[11px] font-semibold text-[#3B82F6] bg-[#3B82F6]/10 border border-[#3B82F6]/30 px-2 py-0.5 rounded">
+                      <span className="text-[10.5px] font-semibold text-[var(--info-bright)] bg-[var(--info-soft)] border border-[var(--border-subtle)] px-2 py-0.5 rounded">
                         ZERO-INSTALL
                       </span>
-                      <span className="text-xs text-[#6B7480] font-mono">Windows 64-bit</span>
+                      <span className="text-xs text-[var(--text-muted)] font-mono">Windows x64</span>
                     </div>
-                    <h4 className="text-sm font-bold text-[#E8EAEE] mb-1">
+                    <h4 className="text-sm font-semibold text-[var(--text-primary)] mb-1">
                       Portable Standalone .EXE
                     </h4>
-                    <p className="text-xs text-[#9AA3AF] leading-relaxed mb-3">
-                      Single-file executable with zero setup. Run directly from your desktop, portable drive, or drop right into your SPT directory root.
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed mb-3">
+                      Single-file executable with zero setup. Run directly from your desktop or SPT folder.
                     </p>
-                    <div className="text-[11px] text-[#6B7480] font-mono mb-4 break-all bg-[#181B20] p-1.5 rounded border border-[#23272E]">
+                    <div className="text-[11px] text-[var(--text-muted)] font-mono mb-4 break-all bg-[var(--bg-surface)] p-1.5 rounded-md border border-[var(--border-subtle)]">
                       Blacksite-Mod-Manager-Portable-{appVersion}.exe
                     </div>
                   </div>
@@ -264,19 +263,20 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
                       href={portableExeUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="w-full bg-[#20252D] hover:bg-[#2A313C] border border-[#2B303C] hover:border-[#3B82F6]/60 text-[#E8EAEE] text-xs font-semibold py-2 px-3 rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      className="w-full h-8 bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-xs font-semibold px-3 rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      <Download className="w-4 h-4 text-[#3B82F6]" />
+                      <Download className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
                       <span>Download Portable (.exe)</span>
                     </a>
                     <button
+                      type="button"
                       onClick={() => copyToClipboard(portableExeUrl, 'portable')}
-                      className="w-full bg-[#20252D] hover:bg-[#282F3A] text-[#9AA3AF] hover:text-[#E8EAEE] text-[11px] py-1 px-2 rounded flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="w-full h-7 bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-[11px] px-2 rounded-md flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       {copiedLink === 'portable' ? (
                         <>
-                          <Check className="w-3 h-3 text-[#16A34A]" />
-                          <span className="text-[#16A34A]">Copied direct URL</span>
+                          <Check className="w-3 h-3 text-[var(--green-bright)]" />
+                          <span className="text-[var(--green-bright)]">Copied direct URL</span>
                         </>
                       ) : (
                         <>
@@ -290,83 +290,62 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
               </div>
 
               {/* Desktop Advantages Checklist */}
-              <div className="bg-[#121418] border border-[#23272E] rounded-xl p-3.5 space-y-2 text-xs">
-                <div className="text-[11px] font-semibold text-[#9AA3AF] uppercase tracking-wider">
-                  Why use the Windows Desktop Edition?
+              <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl p-3.5 space-y-2 text-xs">
+                <div className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+                  Windows Desktop Capabilities
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[#9AA3AF]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[var(--text-secondary)]">
                   <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
-                    <span>Direct SPT filesystem file writes</span>
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[var(--green-bright)] shrink-0" />
+                    <span>Direct SPT filesystem writes & hardlinks</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
-                    <span>Background SPT server log monitor</span>
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[var(--green-bright)] shrink-0" />
+                    <span>Live SPT server log monitor & chaining</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
-                    <span>Zero browser security prompts</span>
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[var(--green-bright)] shrink-0" />
+                    <span>Multi-threaded 7-Zip archive extraction</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
-                    <span>Automatic offline profile saving</span>
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[var(--green-bright)] shrink-0" />
+                    <span>Automatic disk scanning & config backups</span>
                   </div>
                 </div>
               </div>
 
-              {/* Application Icon / Emblem Uploader */}
               <EmblemUploader onShowToast={onShowToast} />
             </div>
           )}
 
-          {/* TAB 2: CI/CD PIPELINE */}
           {activeTab === 'pipeline' && (
             <div className="space-y-3 text-xs">
-              <div className="bg-[#121418] border border-[#23272E] rounded-xl p-4 space-y-3">
-                <div className="flex items-center gap-2 text-[#EA580C]">
+              <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl p-4 space-y-3">
+                <div className="flex items-center gap-2 text-[var(--accent-bright)]">
                   <FolderGit2 className="w-4 h-4" />
-                  <h4 className="text-sm font-bold text-[#E8EAEE]">
+                  <h4 className="text-sm font-semibold text-[var(--text-primary)]">
                     Automated GitHub Actions Release Pipeline
                   </h4>
                 </div>
-                <p className="text-[#9AA3AF] leading-relaxed">
-                  Your project contains active CI/CD workflows at{' '}
-                  <code className="bg-[#181B20] text-[#EA580C] px-1.5 py-0.5 rounded border border-[#23272E] font-mono">
+                <p className="text-[var(--text-secondary)] leading-relaxed">
+                  CI/CD workflows at{' '}
+                  <code className="bg-[var(--bg-surface)] text-[var(--accent-bright)] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] font-mono">
                     .github/workflows/build.yml
                   </code>{' '}
                   and{' '}
-                  <code className="bg-[#181B20] text-[#EA580C] px-1.5 py-0.5 rounded border border-[#23272E] font-mono">
+                  <code className="bg-[var(--bg-surface)] text-[var(--accent-bright)] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] font-mono">
                     .github/workflows/release.yml
-                  </code>
-                  . Every time you push to the <code className="text-[#E8EAEE]">main</code> branch or push a release tag, GitHub automatically executes:
+                  </code>{' '}
+                  automatically build and attach signed Windows binaries on release tags.
                 </p>
 
-                <div className="space-y-2 bg-[#16181D] p-3 rounded-lg border border-[#23272E] font-mono text-[11px]">
-                  <div className="flex items-center gap-2 text-[#E8EAEE]">
-                    <span className="w-5 h-5 rounded-full bg-[#EA580C]/20 text-[#EA580C] flex items-center justify-center text-[10px]">1</span>
-                    <span>Spin up Windows-latest virtual runner</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-[#E8EAEE]">
-                    <span className="w-5 h-5 rounded-full bg-[#EA580C]/20 text-[#EA580C] flex items-center justify-center text-[10px]">2</span>
-                    <span>Compile Vite web bundle with relative desktop assets</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-[#E8EAEE]">
-                    <span className="w-5 h-5 rounded-full bg-[#EA580C]/20 text-[#EA580C] flex items-center justify-center text-[10px]">3</span>
-                    <span>Package NSIS installer & Portable EXE via electron-builder</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-[#E8EAEE]">
-                    <span className="w-5 h-5 rounded-full bg-[#16A34A]/20 text-[#16A34A] flex items-center justify-center text-[10px]">4</span>
-                    <span>Attach .exe binaries & SHA256SUMS to GitHub Release tagged v{appVersion}</span>
-                  </div>
-                </div>
-
-                <div className="pt-2 flex items-center justify-between border-t border-[#23272E]">
-                  <span className="text-[#6B7480]">Check running build jobs on GitHub:</span>
+                <div className="pt-2 flex items-center justify-between border-t border-[var(--border-subtle)]">
+                  <span className="text-[var(--text-muted)]">Check running build jobs on GitHub:</span>
                   <a
                     href={actionsUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="bg-[#20252D] hover:bg-[#282F3A] text-[#EA580C] hover:text-[#F97316] px-3 py-1.5 rounded flex items-center gap-1.5 transition-colors font-medium cursor-pointer"
+                    className="bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--accent-bright)] px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors font-medium"
                   >
                     <span>View GitHub Actions</span>
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -376,42 +355,41 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
             </div>
           )}
 
-          {/* TAB 3: SETUP & SPT GUIDE */}
           {activeTab === 'guide' && (
-            <div className="space-y-3 text-xs text-[#9AA3AF]">
-              <div className="bg-[#121418] border border-[#23272E] rounded-xl p-4 space-y-3">
-                <h4 className="text-sm font-bold text-[#E8EAEE] flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-[#16A34A]" />
-                  <span>3-Step Quick Start for Tarkov Modders</span>
+            <div className="space-y-3 text-xs text-[var(--text-secondary)]">
+              <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl p-4 space-y-3">
+                <h4 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-[var(--green-bright)]" />
+                  <span>3-Step Quick Start</span>
                 </h4>
 
                 <div className="space-y-3">
                   <div className="flex gap-3">
-                    <span className="w-6 h-6 rounded bg-[#20252D] text-[#EA580C] font-bold flex items-center justify-center shrink-0">1</span>
+                    <span className="w-6 h-6 rounded-md bg-[var(--bg-elevated)] text-[var(--accent-bright)] font-mono font-bold flex items-center justify-center shrink-0">1</span>
                     <div>
-                      <div className="text-[#E8EAEE] font-medium">Run Blacksite on Windows</div>
-                      <p className="text-[11px] text-[#6B7480] mt-0.5">
-                        Launch <code className="text-[#9AA3AF]">Blacksite-Mod-Manager-Setup.exe</code> or run the portable executable directly without installing.
+                      <div className="text-[var(--text-primary)] font-medium">Run Blacksite on Windows</div>
+                      <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
+                        Launch the installer or portable executable directly without extra dependencies.
                       </p>
                     </div>
                   </div>
 
                   <div className="flex gap-3">
-                    <span className="w-6 h-6 rounded bg-[#20252D] text-[#EA580C] font-bold flex items-center justify-center shrink-0">2</span>
+                    <span className="w-6 h-6 rounded-md bg-[var(--bg-elevated)] text-[var(--accent-bright)] font-mono font-bold flex items-center justify-center shrink-0">2</span>
                     <div>
-                      <div className="text-[#E8EAEE] font-medium">Link your SPT Directory</div>
-                      <p className="text-[11px] text-[#6B7480] mt-0.5">
-                        Click the orange <strong>Set SPT Directory</strong> button in the header and select your Tarkov folder (e.g. <code className="text-[#9AA3AF]">C:\Games\SPT-Tarkov</code> or <code className="text-[#9AA3AF]">D:\SPT-4.0</code>).
+                      <div className="text-[var(--text-primary)] font-medium">Link your SPT Directory</div>
+                      <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
+                        Open the SPT switcher in the top bar and select your Tarkov installation folder.
                       </p>
                     </div>
                   </div>
 
                   <div className="flex gap-3">
-                    <span className="w-6 h-6 rounded bg-[#20252D] text-[#EA580C] font-bold flex items-center justify-center shrink-0">3</span>
+                    <span className="w-6 h-6 rounded-md bg-[var(--bg-elevated)] text-[var(--accent-bright)] font-mono font-bold flex items-center justify-center shrink-0">3</span>
                     <div>
-                      <div className="text-[#E8EAEE] font-medium">Browse, Install & Launch</div>
-                      <p className="text-[11px] text-[#6B7480] mt-0.5">
-                        Search and 1-click install mods from the Forge repository. Blacksite automatically extracts files to the correct <code className="text-[#9AA3AF]">user/mods</code> or <code className="text-[#9AA3AF]">BepInEx/plugins</code> folders.
+                      <div className="text-[var(--text-primary)] font-medium">Browse, Install & Launch</div>
+                      <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
+                        Search and install mods in one click. Blacksite automatically routes client and server files.
                       </p>
                     </div>
                   </div>
@@ -422,14 +400,15 @@ export const WindowsDownloadModal: React.FC<WindowsDownloadModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-[#23272E] bg-[#14161B] flex items-center justify-between text-xs">
-          <div className="flex items-center gap-1.5 text-[#6B7480]">
-            <Sparkles className="w-3.5 h-3.5 text-[#EA580C]" />
+        <div className="px-5 py-3 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between text-xs">
+          <div className="flex items-center gap-1.5 text-[var(--text-muted)]">
+            <Sparkles className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
             <span>Target Platform: Windows 10 / 11 (x64)</span>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="px-4 py-1.5 rounded-md bg-[#20252D] hover:bg-[#282F3A] text-[#E8EAEE] font-medium transition-colors cursor-pointer"
+            className="h-8 px-4 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] font-medium transition-colors cursor-pointer"
           >
             Close
           </button>

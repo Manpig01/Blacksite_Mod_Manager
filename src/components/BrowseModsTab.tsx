@@ -10,6 +10,7 @@ import {
 import { RecommendedModsSection } from './RecommendedModsSection';
 import { BrowseFilterBar } from './browse/BrowseFilterBar';
 import { BrowseModCard } from './browse/BrowseModCard';
+import { ModDetailsDrawer } from './browse/ModDetailsDrawer';
 
 interface BrowseModsTabProps {
   sptVersion: string;
@@ -60,6 +61,7 @@ export const BrowseModsTab: React.FC<BrowseModsTabProps> = ({
   });
   const [loading, setLoading] = useState<boolean>(true);
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
+  const [selectedDetailMod, setSelectedDetailMod] = useState<Mod | null>(null);
 
   // Precomputed O(1) Set and array of installed GUIDs/IDs
   const { installedGuids, installedGuidSet, installedModIdSet } = useMemo(() => {
@@ -300,7 +302,7 @@ export const BrowseModsTab: React.FC<BrowseModsTabProps> = ({
 
   return (
     <div
-      className="flex-1 flex flex-col h-full overflow-hidden p-2 relative"
+      className="flex-1 flex flex-col h-full overflow-hidden px-5 pt-4 pb-2 relative"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragOver(true);
@@ -310,10 +312,14 @@ export const BrowseModsTab: React.FC<BrowseModsTabProps> = ({
     >
       {/* Drag & drop overlay indicator */}
       {isDragOver && (
-        <div className="absolute inset-0 z-50 bg-[#181B20]/90 border-2 border-dashed border-[#EA580C] rounded-lg flex flex-col items-center justify-center pointer-events-none">
-          <Upload className="w-12 h-12 text-[#EA580C] animate-bounce mb-2" />
-          <p className="text-lg font-bold text-[#E8EAEE]">Drop mod archive (.zip, .7z, .rar) to queue install</p>
-          <p className="text-sm text-[#9AA3AF]">Archive will be staged and routed through Blacksite extraction engine</p>
+        <div className="absolute inset-4 z-50 bg-[var(--bg-surface)]/95 border-2 border-dashed border-[var(--accent-bright)] rounded-xl flex flex-col items-center justify-center pointer-events-none">
+          <Upload className="w-10 h-10 text-[var(--accent-bright)] mb-2.5" />
+          <p className="text-base font-semibold text-[var(--text-primary)]">
+            Drop mod archive (.zip, .7z, .rar) to queue install
+          </p>
+          <p className="text-xs text-[var(--text-secondary)] mt-1">
+            Archive will be staged and routed automatically into your SPT directory
+          </p>
         </div>
       )}
 
@@ -388,24 +394,30 @@ export const BrowseModsTab: React.FC<BrowseModsTabProps> = ({
         )}
 
         {loading && queryResult.mods.length === 0 ? (
-          <div className="h-64 flex flex-col items-center justify-center text-[#9AA3AF]">
-            <div className="w-8 h-8 border-2 border-[#EA580C] border-t-transparent rounded-full animate-spin mb-3"></div>
-            <p>Loading mods catalog...</p>
+          <div className="h-64 flex flex-col items-center justify-center text-[var(--text-secondary)]">
+            <div className="w-7 h-7 border-2 border-[var(--accent-bright)] border-t-transparent rounded-full animate-spin mb-3" />
+            <p className="text-sm font-medium text-[var(--text-primary)]">Loading mod catalog...</p>
           </div>
         ) : visibleMods.length === 0 ? (
-          <div className="h-64 flex flex-col items-center justify-center text-[#9AA3AF]">
-            <span className="text-4xl opacity-50 mb-2">{favoritesOnly ? '❤️' : '🐉'}</span>
-            <p className="text-base font-medium text-[#E8EAEE]">
-              {favoritesOnly ? 'No favorite mods found' : 'No mods found matching your query'}
+          <div className="h-64 flex flex-col items-center justify-center text-center text-[var(--text-secondary)]">
+            <p className="text-base font-semibold text-[var(--text-primary)]">
+              {favoritesOnly ? 'No favorite mods saved yet' : 'No mods matched your filters'}
             </p>
-            <p className="text-sm">
+            <p className="text-xs text-[var(--text-muted)] mt-1 max-w-sm">
               {favoritesOnly
-                ? 'Click the heart icon on any mod card to save it to your favorites.'
-                : 'Try broadening your search term or resetting active filters.'}
+                ? 'Click the heart icon on any mod card to save it here for quick access.'
+                : 'Try broadening your search terms or clearing active filters.'}
             </p>
+            <button
+              type="button"
+              onClick={handleClearFilters}
+              className="mt-3 px-3.5 py-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--accent-bright)] cursor-pointer transition-colors"
+            >
+              Reset Filters
+            </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pb-6">
+          <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-4 pb-6">
             {visibleMods.map((mod) => {
               const isInstalled =
                 installedModIdSet.has(mod.id) ||
@@ -432,6 +444,7 @@ export const BrowseModsTab: React.FC<BrowseModsTabProps> = ({
                   onToggleFavorite={handleToggleFavorite}
                   onOpenVersions={onOpenVersions}
                   onInstallMod={onInstallMod}
+                  onSelectMod={setSelectedDetailMod}
                 />
               );
             })}
@@ -440,38 +453,53 @@ export const BrowseModsTab: React.FC<BrowseModsTabProps> = ({
 
         {/* Bottom Pagination Bar */}
         {queryResult.mods.length > 0 && (queryResult.lastPage || 1) > 1 && (
-          <div className="flex items-center justify-between py-3 px-3 border-t border-[#23272E] my-3 bg-[#181B20]/40 rounded-lg">
-            <span className="text-xs text-[#9AA3AF] font-mono tabular-nums">
-              Page {queryResult.currentPage} of {queryResult.lastPage} ({queryResult.total.toLocaleString()} total mods)
+          <div className="flex items-center justify-between py-3 px-4 border border-[var(--border-subtle)] mb-5 bg-[var(--bg-surface)] rounded-xl">
+            <span className="text-xs text-[var(--text-secondary)] font-mono tabular-nums">
+              Page {queryResult.currentPage} of {queryResult.lastPage} · {queryResult.total.toLocaleString()} mods
             </span>
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={currentPage <= 1}
-                className="bg-[#20252D] hover:bg-[#2A2F38] disabled:opacity-40 text-[#E8EAEE] px-3 py-1.5 rounded-md border border-[#2A2F38] flex items-center gap-1.5 text-xs font-semibold cursor-pointer disabled:cursor-not-allowed transition-colors"
+                className="h-8 bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-35 text-[var(--text-primary)] px-3 rounded-lg border border-[var(--border-subtle)] flex items-center gap-1 text-xs font-medium cursor-pointer disabled:cursor-not-allowed transition-colors"
                 type="button"
-                title="Previous page (smoothly scrolls to top)"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
-                <span>Previous Page</span>
+                <span>Previous</span>
               </button>
-              <span className="text-[#E8EAEE] font-mono tabular-nums text-xs px-2 font-medium">
-                {queryResult.currentPage} / {queryResult.lastPage}
-              </span>
               <button
                 onClick={() => setCurrentPage((p) => Math.min(queryResult.lastPage || 1, p + 1))}
                 disabled={currentPage >= (queryResult.lastPage || 1)}
-                className="bg-[#20252D] hover:bg-[#2A2F38] disabled:opacity-40 text-[#E8EAEE] px-3 py-1.5 rounded-md border border-[#2A2F38] flex items-center gap-1.5 text-xs font-semibold cursor-pointer disabled:cursor-not-allowed transition-colors"
+                className="h-8 bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-35 text-[var(--text-primary)] px-3 rounded-lg border border-[var(--border-subtle)] flex items-center gap-1 text-xs font-medium cursor-pointer disabled:cursor-not-allowed transition-colors"
                 type="button"
-                title="Next page (smoothly scrolls to top)"
               >
-                <span>Next Page</span>
+                <span>Next</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
         )}
       </div>
+
+      {/* Slide-over Mod Details Drawer */}
+      <ModDetailsDrawer
+        mod={selectedDetailMod}
+        isInstalled={
+          selectedDetailMod
+            ? installedModIdSet.has(selectedDetailMod.id) ||
+              Boolean(selectedDetailMod.guid && installedGuidSet.has(selectedDetailMod.guid.toLowerCase()))
+            : false
+        }
+        isFavorite={
+          selectedDetailMod ? Boolean(selectedDetailMod.favorite ?? favoriteIds.has(selectedDetailMod.id)) : false
+        }
+        activeTargetSptVersion={activeTargetSptVersion}
+        installedMods={installedMods}
+        initialVersions={selectedDetailMod ? modVersionsCache[selectedDetailMod.id] : undefined}
+        onClose={() => setSelectedDetailMod(null)}
+        onToggleFavorite={handleToggleFavorite}
+        onInstallMod={onInstallMod}
+      />
     </div>
   );
 };

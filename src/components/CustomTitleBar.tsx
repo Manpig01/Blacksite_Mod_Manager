@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Minus, Square, Copy, X, Sun, Moon } from 'lucide-react';
-import { useAppEmblem } from '../hooks/useAppEmblem';
 import { getDesktopBridge } from '../services/desktopBridgeService';
-import { APP_FULL_TITLE } from '../constants/appVersion';
+import { APP_VERSION_TAG } from '../constants/appVersion';
 
 interface CustomTitleBarProps {
   theme?: 'dark' | 'light';
@@ -20,7 +19,6 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
   onClose,
 }) => {
   const [isMaximized, setIsMaximized] = useState(false);
-  const { emblemSrc, defaultEmblem, fallbackEmblem } = useAppEmblem();
 
   useEffect(() => {
     const bridge = getDesktopBridge();
@@ -47,9 +45,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
       bridge.windowControl.minimize();
       return;
     }
-    if (onMinimize) {
-      onMinimize();
-    }
+    onMinimize?.();
   };
 
   const handleMaximize = async () => {
@@ -59,9 +55,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
       setIsMaximized(Boolean(result));
       return;
     }
-    if (onMaximize) {
-      onMaximize();
-    }
+    onMaximize?.();
   };
 
   const handleClose = () => {
@@ -83,46 +77,35 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
 
   return (
     <header
-      className="h-[38px] bg-[#181B20] border-b border-[#23272E] pl-3.5 pr-0 flex items-center justify-between select-none shrink-0 relative z-[9999] cursor-default"
+      className="h-[34px] bg-[var(--bg-sidebar)] border-b border-[var(--border-subtle)] pl-3.5 pr-0 flex items-center justify-between select-none shrink-0 relative z-[9999] cursor-default"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
       onDoubleClick={handleMaximize}
     >
-      {/* Left branding */}
-      <div className="flex items-center gap-2.5 pointer-events-none">
-        <img
-          src={emblemSrc}
-          onError={(e) => {
-            if (e.currentTarget.src !== defaultEmblem) {
-              e.currentTarget.src = defaultEmblem;
-            } else if (e.currentTarget.src !== fallbackEmblem) {
-              e.currentTarget.src = fallbackEmblem;
-            }
-          }}
-          alt="Blacksite Emblem"
-          className="w-[22px] h-[22px] object-contain drop-shadow rounded-sm"
-        />
-        <span className="text-[12.5px] font-semibold text-[#E8EAEE] tracking-tight">
-          {APP_FULL_TITLE}
+      {/* Subtle window drag caption */}
+      <div className="flex items-center gap-2 pointer-events-none">
+        <span className="text-[11.5px] font-medium text-[var(--text-muted)] tracking-tight">
+          Blacksite Mod Manager
+        </span>
+        <span className="text-[10.5px] font-mono text-[var(--text-muted)] opacity-75">
+          {APP_VERSION_TAG}
         </span>
       </div>
 
       {/* Right window caption controls */}
-      <div
-        className="flex items-center h-full shrink-0"
-        style={noDragStyle}
-      >
+      <div className="flex items-center h-full shrink-0" style={noDragStyle}>
         {onToggleTheme && (
           <button
             onClick={onToggleTheme}
             style={noDragStyle}
-            className="w-[38px] h-full flex items-center justify-center text-[#9AA3AF] hover:text-[#EA580C] hover:bg-[#20252D] transition-colors cursor-pointer"
-            title={`Switch to ${theme === 'light' ? 'Dark' : 'High-Contrast Light'} Theme`}
+            className="w-[38px] h-full flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--accent-bright)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+            title={`Switch to ${theme === 'light' ? 'Obsidian Dark' : 'Crisp Light'} theme`}
+            aria-label={`Switch to ${theme === 'light' ? 'Obsidian Dark' : 'Crisp Light'} theme`}
             type="button"
           >
             {theme === 'light' ? (
-              <Moon className="w-3.5 h-3.5 text-[#EA580C]" />
+              <Moon className="w-3.5 h-3.5" />
             ) : (
-              <Sun className="w-3.5 h-3.5 text-[#F97316]" />
+              <Sun className="w-3.5 h-3.5" />
             )}
           </button>
         )}
@@ -130,8 +113,9 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
         <button
           onClick={handleMinimize}
           style={noDragStyle}
-          className="w-[46px] h-full flex items-center justify-center text-[#9AA3AF] hover:text-[#E8EAEE] hover:bg-[#20252D] transition-colors cursor-pointer"
+          className="w-[44px] h-full flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
           title="Minimize"
+          aria-label="Minimize window"
           type="button"
         >
           <Minus className="w-3.5 h-3.5" />
@@ -139,8 +123,9 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
         <button
           onClick={handleMaximize}
           style={noDragStyle}
-          className="w-[46px] h-full flex items-center justify-center text-[#9AA3AF] hover:text-[#E8EAEE] hover:bg-[#20252D] transition-colors cursor-pointer"
+          className="w-[44px] h-full flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
           title={isMaximized ? 'Restore' : 'Maximize'}
+          aria-label={isMaximized ? 'Restore window' : 'Maximize window'}
           type="button"
         >
           {isMaximized ? (
@@ -152,11 +137,12 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
         <button
           onClick={handleClose}
           style={noDragStyle}
-          className="w-[46px] h-full flex items-center justify-center text-[#9AA3AF] hover:text-white hover:bg-[#DC2626] transition-colors cursor-pointer"
+          className="w-[44px] h-full flex items-center justify-center text-[var(--text-secondary)] hover:text-white hover:bg-[#DC2626] transition-colors cursor-pointer"
           title="Close Blacksite Mod Manager"
+          aria-label="Close window"
           type="button"
         >
-          <X className="w-4 h-4" />
+          <X className="w-3.5 h-3.5" />
         </button>
       </div>
     </header>

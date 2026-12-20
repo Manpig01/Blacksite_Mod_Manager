@@ -6,18 +6,13 @@ import {
   ArrowUpCircle,
   ArrowUp,
   ArrowDown,
-  ArrowUpDown,
   ChevronDown,
-  Layers,
-  Tag,
-  CheckSquare,
   Sparkles,
-  Calendar,
-  FolderTree,
   ChevronRight,
   Download,
+  Package,
 } from 'lucide-react';
-import { InstalledMod, FileCollision, ModKind, ModTag } from '../types';
+import { InstalledMod, ModKind, ModTag } from '../types';
 import { InstalledSearchBar } from './InstalledSearchBar';
 import { TagEditorModal } from './TagEditorModal';
 import { ExportModsModal } from './ExportModsModal';
@@ -40,7 +35,6 @@ export type GroupByMode = 'none' | 'category' | 'date';
 
 interface InstalledModsTabProps {
   installedMods: InstalledMod[];
-  collisions: FileCollision[];
   sptVersion?: string;
   serverModPath?: string;
   clientModPath?: string;
@@ -48,7 +42,6 @@ interface InstalledModsTabProps {
   onUninstallMod: (modId: string) => void;
   onUpdateMod: (mod: InstalledMod) => Promise<boolean | void> | void;
   onEditConfigs: (mod: InstalledMod) => void;
-  onNavigateConflicts: () => void;
   onEnableAll: () => void;
   onDisableAll: () => void;
   onUninstallAll: () => void;
@@ -59,6 +52,7 @@ interface InstalledModsTabProps {
   onBulkEnable?: (modIds: string[]) => void;
   onBulkDisable?: (modIds: string[]) => void;
   onBulkUninstall?: (modIds: string[]) => void;
+  onInstallMissingDependency?: (dependencyId: string) => Promise<void> | void;
   onShowToast: (title: string, message: string, type: 'success' | 'info' | 'warning' | 'error') => void;
   activeSortField?: InstalledSortField;
   activeSortDirection?: 'asc' | 'desc';
@@ -74,7 +68,6 @@ const DEFAULT_DEP_STATUS: ModDependencyStatus = {
 
 export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
   installedMods,
-  collisions,
   sptVersion,
   serverModPath = 'SPT/user/mods',
   clientModPath = 'BepInEx/plugins',
@@ -82,7 +75,6 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
   onUninstallMod,
   onUpdateMod,
   onEditConfigs,
-  onNavigateConflicts,
   onEnableAll,
   onDisableAll,
   onUninstallAll,
@@ -93,6 +85,7 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
   onBulkEnable,
   onBulkDisable,
   onBulkUninstall,
+  onInstallMissingDependency,
   onShowToast,
   activeSortField,
   activeSortDirection,
@@ -133,6 +126,20 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
   // 1-Click Batch Mod Updater state
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
   const [batchUpdateMods, setBatchUpdateMods] = useState<InstalledMod[]>([]);
+  const [installingDepId, setInstallingDepId] = useState<string | null>(null);
+
+  const handleInstallDepClick = useCallback(
+    async (depId: string) => {
+      if (!onInstallMissingDependency || installingDepId) return;
+      setInstallingDepId(depId);
+      try {
+        await onInstallMissingDependency(depId);
+      } finally {
+        setInstallingDepId(null);
+      }
+    },
+    [onInstallMissingDependency, installingDepId]
+  );
 
   const { requestConfirm, confirmModalProps } = useConfirmDialog();
 
@@ -164,20 +171,6 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
     () => installedMods.filter((m) => selectedModIds.has(m.id) && m.hasUpdate).length,
     [installedMods, selectedModIds]
   );
-
-  // Precompute active collision lookup map by modId in O(1)
-  const collisionByModIdMap = useMemo(() => {
-    const map = new Map<string, FileCollision>();
-    for (const c of collisions) {
-      if (c.ignored) continue;
-      for (const ct of c.contenders) {
-        if (!map.has(ct.modId)) {
-          map.set(ct.modId, c);
-        }
-      }
-    }
-    return map;
-  }, [collisions]);
 
   // Compute all unique tags and tag counts across installed mods
   const { allExistingTags, tagCountMap } = useMemo(() => {
@@ -680,24 +673,18 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
         id: 'group-server',
         title: 'Server Mods',
         subtitle: serverModPath,
-        icon: '🖥️',
-        bgColor: 'bg-[#3A2415]/40',
         mods: serverMods,
       },
       {
         id: 'group-both',
         title: 'Dual / Hybrid Mods',
         subtitle: `Combined ${serverModPath} & ${clientModPath}`,
-        icon: '⚡',
-        bgColor: 'bg-[#22102A]/40',
         mods: bothMods,
       },
       {
         id: 'group-client',
         title: 'Client Plugins',
         subtitle: clientModPath,
-        icon: '🧩',
-        bgColor: 'bg-[#0D2428]/40',
         mods: clientMods,
       },
     ];
@@ -722,9 +709,9 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
     }
 
     return [
-      { id: 'date-recent', title: 'Recent Installations (Last 7 Days)', icon: '🔥', mods: recent, bgColor: 'bg-[#3A2415]/40' },
-      { id: 'date-earlier', title: 'Earlier This Month', icon: '📅', mods: earlier, bgColor: 'bg-[#182038]/40' },
-      { id: 'date-older', title: 'Older Installations', icon: '📦', mods: older, bgColor: 'bg-[#1E232B]/40' },
+      { id: 'date-recent', title: 'Recent Installations (Last 7 Days)', mods: recent },
+      { id: 'date-earlier', title: 'Earlier This Month', mods: earlier },
+      { id: 'date-older', title: 'Older Installations', mods: older },
     ];
   }, [displayed]);
 
@@ -774,7 +761,6 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
     <InstalledModRowCard
       key={mod.id}
       mod={mod}
-      collision={collisionByModIdMap.get(mod.id)}
       depStatus={dependencyStatusMap.get(mod.id) || DEFAULT_DEP_STATUS}
       searchText={searchText}
       isMultiSelectMode={isMultiSelectMode}
@@ -788,7 +774,6 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
       onDrop={handleCardDrop}
       onDragEnd={handleCardDragEnd}
       onMoveStep={handleMoveStep}
-      onNavigateConflicts={onNavigateConflicts}
       onToggleMod={onToggleMod}
       onUpdateMod={onUpdateMod}
       onEditConfigs={onEditConfigs}
@@ -796,14 +781,16 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
       onFilterByTag={setSelectedTagFilter}
       onOpenFolder={onOpenFolder}
       onUninstallMod={onUninstallMod}
+      onInstallMissingDependency={onInstallMissingDependency ? handleInstallDepClick : undefined}
+      installingDepId={installingDepId}
       serverModPath={serverModPath}
       clientModPath={clientModPath}
     />
   );
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden p-2">
-      {/* Top Action & Telemetry Bar */}
+    <div className="flex-1 flex flex-col h-full overflow-hidden px-5 pt-4 pb-2">
+      {/* Summary & Primary Actions */}
       <InstalledModsStatsBar
         totalInstalledCount={installedMods.length}
         activeCount={activeCount}
@@ -832,47 +819,41 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
         serverModPath={serverModPath}
       />
 
-      {/* Bulk Action Controls Bar */}
+      {/* Bulk Action Bar (shown only when selecting) */}
       {(isMultiSelectMode || selectedModIds.size > 0) && (
-        <div className="bg-[#21160F] border border-[#EA580C]/60 rounded-lg p-2.5 mb-2 flex items-center justify-between flex-wrap gap-2 text-xs shadow-md animate-fade-in">
+        <div className="bg-[var(--bg-surface)] border border-[var(--accent-border)] rounded-xl px-3.5 py-2 mb-3 flex items-center justify-between flex-wrap gap-2 text-xs animate-fade-in">
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 bg-[#181B20] border border-[#EA580C]/40 px-2.5 py-1 rounded-md">
-              <CheckSquare className="w-3.5 h-3.5 text-[#EA580C]" />
-              <span className="font-bold text-white">
-                {selectedModIds.size} of {displayed.length} selected
-              </span>
-            </div>
+            <span className="font-semibold text-[var(--accent-bright)] font-mono tabular-nums">
+              {selectedModIds.size} / {displayed.length} selected
+            </span>
 
             <button
               onClick={selectAllDisplayed}
-              className="bg-[#181B20] hover:bg-[#2A2F38] text-[#E8EAEE] px-2.5 py-1 rounded border border-[#2A2F38] transition-colors cursor-pointer"
+              className="h-7 px-2.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] transition-colors cursor-pointer"
               type="button"
-              title="Select all currently visible mods"
             >
-              Select All ({displayed.length})
+              All ({displayed.length})
             </button>
 
             {selectedModIds.size > 0 && (
               <button
                 onClick={clearSelection}
-                className="bg-[#181B20] hover:bg-[#2A2F38] text-[#9AA3AF] hover:text-white px-2.5 py-1 rounded border border-[#2A2F38] transition-colors cursor-pointer"
+                className="h-7 px-2.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                 type="button"
-                title="Deselect all mods"
               >
-                Deselect All
+                None
               </button>
             )}
 
             <button
               onClick={invertSelection}
-              className="bg-[#181B20] hover:bg-[#2A2F38] text-[#9AA3AF] hover:text-white px-2.5 py-1 rounded border border-[#2A2F38] transition-colors cursor-pointer"
+              className="h-7 px-2.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
               type="button"
-              title="Invert current selection"
             >
               Invert
             </button>
 
-            <div className="h-4 w-px bg-[#EA580C]/30 mx-1" />
+            <div className="h-4 w-px bg-[var(--border-subtle)] mx-0.5" />
 
             {selectedModsWithUpdatesCount > 0 && (
               <button
@@ -881,57 +862,52 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
                   setBatchUpdateMods(toUpdate);
                   setIsBatchModalOpen(true);
                 }}
-                className="bg-[#EA580C] hover:bg-[#F97316] text-white px-3 py-1 rounded border border-[#EA580C] flex items-center gap-1.5 font-semibold transition-colors cursor-pointer shadow-xs"
+                className="h-7 px-2.5 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-bright)] text-white flex items-center gap-1 font-semibold transition-colors cursor-pointer"
                 type="button"
-                title="Update selected outdated mods"
               >
-                <ArrowUpCircle className="w-3.5 h-3.5 text-white" />
-                <span>Update Selected ({selectedModsWithUpdatesCount})</span>
+                <ArrowUpCircle className="w-3.5 h-3.5" />
+                <span>Update ({selectedModsWithUpdatesCount})</span>
               </button>
             )}
 
             <button
               disabled={selectedModIds.size === 0}
               onClick={handleApplyBulkEnable}
-              className="bg-[#15281B] hover:bg-[#16A34A] text-[#22C55E] hover:text-white disabled:opacity-40 disabled:hover:bg-[#15281B] disabled:hover:text-[#22C55E] px-3 py-1 rounded border border-[#16A34A]/50 flex items-center gap-1.5 font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed shadow-xs"
+              className="h-7 px-2.5 rounded-md bg-[var(--green-soft)] text-[var(--green-bright)] border border-[var(--green-border)] disabled:opacity-35 flex items-center gap-1 font-medium transition-colors cursor-pointer disabled:cursor-not-allowed"
               type="button"
-              title="Enable all selected mods"
             >
               <CheckCircle className="w-3.5 h-3.5" />
-              <span>Enable ({selectedModIds.size})</span>
+              <span>Enable</span>
             </button>
 
             <button
               disabled={selectedModIds.size === 0}
               onClick={handleApplyBulkDisable}
-              className="bg-[#281515] hover:bg-[#DC2626] text-[#EF4444] hover:text-white disabled:opacity-40 disabled:hover:bg-[#281515] disabled:hover:text-[#EF4444] px-3 py-1 rounded border border-[#DC2626]/50 flex items-center gap-1.5 font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed shadow-xs"
+              className="h-7 px-2.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] disabled:opacity-35 flex items-center gap-1 font-medium transition-colors cursor-pointer disabled:cursor-not-allowed"
               type="button"
-              title="Disable all selected mods"
             >
-              <XCircle className="w-3.5 h-3.5" />
-              <span>Disable ({selectedModIds.size})</span>
+              <XCircle className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+              <span>Disable</span>
             </button>
 
             <button
               disabled={selectedModIds.size === 0}
               onClick={handleApplyBulkUninstall}
-              className="bg-[#20252D] hover:bg-[#DC2626] text-[#9AA3AF] hover:text-white disabled:opacity-40 disabled:hover:bg-[#20252D] disabled:hover:text-[#9AA3AF] px-3 py-1 rounded border border-[#2A2F38] flex items-center gap-1.5 font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed shadow-xs"
+              className="h-7 px-2.5 rounded-md bg-[var(--danger-soft)] hover:bg-[#DC2626] text-[var(--danger-bright)] hover:text-white border border-[var(--danger-border)] disabled:opacity-35 flex items-center gap-1 font-medium transition-colors cursor-pointer disabled:cursor-not-allowed"
               type="button"
-              title="Permanently uninstall and delete selected mods"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Uninstall ({selectedModIds.size})</span>
+              <span>Uninstall</span>
             </button>
 
             <button
               disabled={selectedModIds.size === 0}
               onClick={() => setIsExportModalOpen(true)}
-              className="bg-[#181B20] hover:bg-[#20252D] text-[#EA580C] hover:text-[#F97316] disabled:opacity-40 px-3 py-1 rounded border border-[#EA580C]/40 hover:border-[#EA580C] flex items-center gap-1.5 font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed shadow-xs"
+              className="h-7 px-2.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] disabled:opacity-35 flex items-center gap-1 font-medium transition-colors cursor-pointer disabled:cursor-not-allowed"
               type="button"
-              title="Export selected mods to JSON or CSV"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export ({selectedModIds.size})</span>
+              <Download className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+              <span>Export</span>
             </button>
           </div>
 
@@ -940,406 +916,326 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
               setIsMultiSelectMode(false);
               clearSelection();
             }}
-            className="bg-[#181B20] hover:bg-[#2A2F38] text-[#9AA3AF] hover:text-white px-2.5 py-1 rounded border border-[#2A2F38] transition-colors cursor-pointer text-xs"
+            className="h-7 px-2.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
             type="button"
           >
-            Exit Select Mode
+            Cancel
           </button>
         </div>
       )}
 
-      {/* Installed Filter Bar */}
-      <div className="bg-[#181B20] border border-[#23272E] rounded-lg p-2.5 mb-2 flex items-center justify-between flex-wrap gap-2 text-[12.5px] shadow-sm">
-        <div className="flex items-center gap-2 flex-wrap flex-1">
-          <InstalledSearchBar
-            value={searchText}
-            onChange={setSearchText}
-            onClear={() => setSearchText('')}
-            totalCount={installedMods.length}
-            filteredCount={displayed.length}
-            placeholder="Search by name, author, or category..."
-            className="w-[250px] lg:w-[300px]"
-          />
+      {/* Clean Single-Row Search, Filter & Sort Toolbar */}
+      <div className="flex items-center gap-2 flex-wrap mb-3 shrink-0">
+        <InstalledSearchBar
+          value={searchText}
+          onChange={setSearchText}
+          onClear={() => setSearchText('')}
+          totalCount={installedMods.length}
+          filteredCount={displayed.length}
+          placeholder="Search installed mods..."
+          className="flex-1 min-w-[210px] max-w-[320px]"
+        />
+
+        <select
+          value={selectedKind}
+          onChange={(e) => setSelectedKind(e.target.value as ModKind | 'All')}
+          className="h-9 bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus:border-[var(--accent-bright)] rounded-lg px-2.5 text-[12.5px] text-[var(--text-primary)] focus:outline-none cursor-pointer"
+          title="Filter by mod type"
+        >
+          <option value="All">All Types ({installedMods.length})</option>
+          <option value="Server">Server ({kindCounts.Server})</option>
+          <option value="Client">Client ({kindCounts.Client})</option>
+          <option value="Both">Hybrid ({kindCounts.Both})</option>
+        </select>
+
+        {allExistingTags.length > 0 && (
+          <select
+            value={selectedTagFilter}
+            onChange={(e) => setSelectedTagFilter(e.target.value)}
+            className="h-9 bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus:border-[var(--accent-bright)] rounded-lg px-2.5 text-[12.5px] text-[var(--text-primary)] focus:outline-none cursor-pointer max-w-[140px]"
+            title="Filter by custom tag"
+          >
+            <option value="All">All Tags</option>
+            {allExistingTags.map((tag) => (
+              <option key={tag.id} value={tag.name}>
+                {tag.name} ({tagCountMap.get(tag.name.toLowerCase()) || 0})
+              </option>
+            ))}
+          </select>
+        )}
+
+        <div className="flex items-center gap-1">
+          <select
+            value={sortField}
+            onChange={(e) => handleSortFieldChange(e.target.value as InstalledSortField)}
+            className="h-9 bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus:border-[var(--accent-bright)] rounded-lg px-2.5 text-[12.5px] text-[var(--text-primary)] focus:outline-none cursor-pointer"
+            title="Sort installed mods"
+          >
+            <option value="loadOrder">Load Order</option>
+            <option value="category">Category</option>
+            <option value="name">Name</option>
+            <option value="date-desc">Newest Installed</option>
+            <option value="date-asc">Oldest Installed</option>
+            <option value="status">Status</option>
+            <option value="author">Author</option>
+          </select>
 
           <button
-            onClick={() => {
-              setSearchText('');
-              setSelectedKind('All');
-              setSelectedTagFilter('All');
-              setFilterMissingOnly(false);
-              setLocalSortField('loadOrder');
-              setLocalSortDirection('asc');
-              onSortChange?.('loadOrder', 'asc');
-              setUpdatesFirst(false);
-              setHideDisabled(false);
-            }}
-            className="bg-[#20252D] hover:bg-[#2A2F38] text-[#E8EAEE] px-3 py-1 rounded border border-[#2A2F38] transition-colors cursor-pointer"
+            onClick={handleToggleSortDirection}
+            className="h-9 w-9 bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-lg border border-[var(--border-subtle)] flex items-center justify-center cursor-pointer transition-colors"
+            title={`Sort direction: ${sortDirection === 'asc' ? 'Ascending' : 'Descending'}`}
+            aria-label="Toggle sort direction"
             type="button"
           >
-            Clear
+            {sortDirection === 'asc' ? (
+              <ArrowUp className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+            ) : (
+              <ArrowDown className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+            )}
+          </button>
+        </div>
+
+        {/* Auto-Sort Menu */}
+        <div className="relative">
+          <button
+            onClick={() => setShowAutoSortMenu((prev) => !prev)}
+            className="h-9 px-3 bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-lg flex items-center gap-1.5 text-[12.5px] font-medium cursor-pointer transition-colors"
+            title="Automatically assign sequential load orders"
+            type="button"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+            <span>Auto-Sort</span>
+            <ChevronDown className="w-3 h-3 text-[var(--text-muted)]" />
           </button>
 
-          {/* Category / Type Filter */}
-          <div className="flex items-center gap-1.5 ml-1">
-            <span className="text-[#9AA3AF]">Type:</span>
-            <select
-              value={selectedKind}
-              onChange={(e) => setSelectedKind(e.target.value as ModKind | 'All')}
-              className="bg-[#0E1013] border border-[#23272E] rounded px-2 py-1 text-[#E8EAEE] focus:outline-none focus:border-[#EA580C] cursor-pointer"
-              title="Filter installed mods by category type: Server, Client, or Both"
-            >
-              <option value="All">All Types ({installedMods.length})</option>
-              <option value="Server">Server ({kindCounts.Server})</option>
-              <option value="Client">Client ({kindCounts.Client})</option>
-              <option value="Both">Both ({kindCounts.Both})</option>
-            </select>
-          </div>
-
-          {/* Custom Tag Filter Selector */}
-          <div className="flex items-center gap-1.5 ml-1">
-            <Tag className="w-3.5 h-3.5 text-[#EA580C]" />
-            <span className="text-[#9AA3AF]">Tag:</span>
-            <select
-              value={selectedTagFilter}
-              onChange={(e) => setSelectedTagFilter(e.target.value)}
-              className="bg-[#0E1013] border border-[#23272E] rounded px-2 py-1 text-[#E8EAEE] focus:outline-none focus:border-[#EA580C] cursor-pointer max-w-[130px] truncate"
-              title="Filter installed mods by custom organization tag"
-            >
-              <option value="All">All Tags</option>
-              {allExistingTags.map((tag) => (
-                <option key={tag.id} value={tag.name}>
-                  {tag.name} ({tagCountMap.get(tag.name.toLowerCase()) || 0})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Auto-Sort Dropdown Menu */}
-          <div className="flex items-center gap-1.5 ml-1">
-            <span className="text-[#9AA3AF] flex items-center gap-1 font-semibold text-xs">
-              <ArrowUpDown className="w-3.5 h-3.5 text-[#EA580C]" />
-              <span>Auto-Sort:</span>
-            </span>
-            <select
-              value={sortField}
-              onChange={(e) => handleSortFieldChange(e.target.value as InstalledSortField)}
-              className="bg-[#0E1013] border border-[#23272E] rounded px-2.5 py-1 text-[#E8EAEE] focus:outline-none focus:border-[#EA580C] cursor-pointer font-medium"
-              title="Auto-Sort: Organize installed mods by Category, Installation Date, or Load Order"
-            >
-              <option value="category">Category (Server → Dual → Client)</option>
-              <option value="date-desc">Installation Date (Newest First)</option>
-              <option value="date-asc">Installation Date (Oldest First)</option>
-              <option value="loadOrder">Load Order (#1 → #N)</option>
-              <option value="name">Mod Name (A → Z)</option>
-              <option value="status">Status (Active / Disabled)</option>
-              <option value="author">Author (A → Z)</option>
-            </select>
-
-            <button
-              onClick={handleToggleSortDirection}
-              className="bg-[#20252D] hover:bg-[#2A2F38] text-[#E8EAEE] px-2 py-1 rounded border border-[#2A2F38] flex items-center gap-1.5 text-xs cursor-pointer transition-colors"
-              title={`Sort direction: ${sortDirection === 'asc' ? 'Ascending' : 'Descending'} (click to reverse)`}
-              type="button"
-            >
-              {sortDirection === 'asc' ? (
-                <ArrowUp className="w-3.5 h-3.5 text-[#EA580C]" />
-              ) : (
-                <ArrowDown className="w-3.5 h-3.5 text-[#EA580C]" />
-              )}
-              <span className="text-[11px] text-[#9AA3AF] font-medium hidden sm:inline">
-                {sortField === 'category' && (sortDirection === 'asc' ? 'Server first' : 'Client first')}
-                {(sortField === 'date-desc' || sortField === 'date-asc' || sortField === 'date') &&
-                  (sortDirection === 'desc' ? 'Newest first' : 'Oldest first')}
-                {sortField === 'loadOrder' && (sortDirection === 'asc' ? '#1 First' : '#Last First')}
-                {sortField === 'name' && (sortDirection === 'asc' ? 'A→Z' : 'Z→A')}
-                {sortField === 'status' && (sortDirection === 'asc' ? 'Enabled first' : 'Disabled first')}
-                {sortField === 'author' && (sortDirection === 'asc' ? 'A→Z' : 'Z→A')}
-              </span>
-            </button>
-          </div>
-
-          {/* Auto-Sort Action Menu */}
-          <div className="relative ml-1">
-            <button
-              onClick={() => setShowAutoSortMenu((prev) => !prev)}
-              className="bg-[#20252D] hover:bg-[#2A2F38] text-[#EA580C] hover:text-[#F97316] border border-[#EA580C]/40 hover:border-[#EA580C] px-2.5 py-1 rounded flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors shadow-2xs"
-              title="Auto-Sort: Automatically organize mods and assign sequential load orders"
-              type="button"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[#EA580C]" />
-              <span>Auto-Sort</span>
-              <ChevronDown className="w-3 h-3 text-[#9AA3AF]" />
-            </button>
-
-            {showAutoSortMenu && (
-              <>
-                <div className="fixed inset-0 z-30" onClick={() => setShowAutoSortMenu(false)} />
-                <div className="absolute left-0 mt-1.5 w-72 bg-[#121418] border border-[#23272E] rounded-lg shadow-2xl p-1.5 z-40 space-y-1">
-                  <div className="px-2 py-1 text-[11px] font-bold text-[#9AA3AF] uppercase tracking-wider flex items-center gap-1.5 border-b border-[#23272E]/60 mb-1">
-                    <Sparkles className="w-3 h-3 text-[#EA580C]" />
-                    <span>Auto-Sort Load Order</span>
-                  </div>
-
-                  <button
-                    onClick={() => handleApplyAutoSort('category')}
-                    className="w-full text-left px-2.5 py-2 hover:bg-[#20252D] rounded text-xs flex flex-col gap-0.5 cursor-pointer text-[#E8EAEE] hover:text-white transition-colors"
-                    type="button"
-                  >
-                    <div className="flex items-center gap-1.5 font-bold text-[#EA580C]">
-                      <Layers className="w-3.5 h-3.5" />
-                      <span>Auto-Sort by Category</span>
-                    </div>
-                    <span className="text-[11px] text-[#9AA3AF]">
-                      Server mods (#1) → Dual mods → Client plugins (#N)
-                    </span>
-                  </button>
-
-                  <button
-                    onClick={() => handleApplyAutoSort('date-desc')}
-                    className="w-full text-left px-2.5 py-2 hover:bg-[#20252D] rounded text-xs flex flex-col gap-0.5 cursor-pointer text-[#E8EAEE] hover:text-white transition-colors"
-                    type="button"
-                  >
-                    <div className="flex items-center gap-1.5 font-bold text-[#22C55E]">
-                      <Calendar className="w-3.5 h-3.5" />
-                      <span>Auto-Sort by Install Date (Newest First)</span>
-                    </div>
-                    <span className="text-[11px] text-[#9AA3AF]">
-                      Places most recently installed mods at the top (#1)
-                    </span>
-                  </button>
-
-                  <button
-                    onClick={() => handleApplyAutoSort('date-asc')}
-                    className="w-full text-left px-2.5 py-2 hover:bg-[#20252D] rounded text-xs flex flex-col gap-0.5 cursor-pointer text-[#E8EAEE] hover:text-white transition-colors"
-                    type="button"
-                  >
-                    <div className="flex items-center gap-1.5 font-bold text-[#06B6D4]">
-                      <Calendar className="w-3.5 h-3.5" />
-                      <span>Auto-Sort Chronologically (Oldest First)</span>
-                    </div>
-                    <span className="text-[11px] text-[#9AA3AF]">
-                      Orders mods chronologically by initial installation
-                    </span>
-                  </button>
-
-                  <button
-                    onClick={() => handleApplyAutoSort('smart-deps')}
-                    className="w-full text-left px-2.5 py-2 hover:bg-[#20252D] rounded text-xs flex flex-col gap-0.5 cursor-pointer text-[#E8EAEE] hover:text-white transition-colors border-t border-[#23272E]/60 pt-1.5"
-                    type="button"
-                  >
-                    <div className="flex items-center gap-1.5 font-bold text-[#F59E0B]">
-                      <CheckSquare className="w-3.5 h-3.5" />
-                      <span>Smart Dependency Safe Order</span>
-                    </div>
-                    <span className="text-[11px] text-[#9AA3AF]">
-                      Prerequisites (CommonLib, BigBrain) load before dependents
-                    </span>
-                  </button>
+          {showAutoSortMenu && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setShowAutoSortMenu(false)} />
+              <div className="absolute left-0 mt-1.5 w-72 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl shadow-2xl p-1.5 z-40 space-y-0.5 animate-fade-in">
+                <div className="px-2.5 py-1.5 text-[10.5px] font-semibold text-[var(--text-muted)] uppercase tracking-[0.08em]">
+                  Assign Load Order
                 </div>
-              </>
-            )}
-          </div>
 
-          {/* Group View Selector */}
-          <div className="flex items-center gap-1.5 ml-1">
-            <FolderTree className="w-3.5 h-3.5 text-[#EA580C]" />
-            <span className="text-[#9AA3AF]">Group:</span>
-            <select
-              value={groupBy}
-              onChange={(e) => setGroupBy(e.target.value as GroupByMode)}
-              className="bg-[#0E1013] border border-[#23272E] rounded px-2 py-1 text-[#E8EAEE] focus:outline-none focus:border-[#EA580C] cursor-pointer"
-              title="Organize mods into clean collapsible category or timeline groups"
-            >
-              <option value="none">Flat View (No Groups)</option>
-              <option value="category">Category (Server / Client)</option>
-              <option value="date">Install Date (Timeline)</option>
-            </select>
-          </div>
+                <button
+                  onClick={() => handleApplyAutoSort('smart-deps')}
+                  className="w-full text-left px-2.5 py-2 hover:bg-[var(--bg-elevated)] rounded-lg text-xs flex flex-col gap-0.5 cursor-pointer transition-colors"
+                  type="button"
+                >
+                  <span className="font-semibold text-[var(--accent-bright)]">Smart Dependency Order</span>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    Prerequisites load before dependent mods
+                  </span>
+                </button>
 
-          <label className="flex items-center gap-1.5 cursor-pointer text-[#9AA3AF] hover:text-[#E8EAEE] ml-1">
+                <button
+                  onClick={() => handleApplyAutoSort('category')}
+                  className="w-full text-left px-2.5 py-2 hover:bg-[var(--bg-elevated)] rounded-lg text-xs flex flex-col gap-0.5 cursor-pointer transition-colors"
+                  type="button"
+                >
+                  <span className="font-semibold text-[var(--text-primary)]">By Category</span>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    Server mods first, then Hybrid, then Client
+                  </span>
+                </button>
+
+                <button
+                  onClick={() => handleApplyAutoSort('date-desc')}
+                  className="w-full text-left px-2.5 py-2 hover:bg-[var(--bg-elevated)] rounded-lg text-xs flex flex-col gap-0.5 cursor-pointer transition-colors"
+                  type="button"
+                >
+                  <span className="font-semibold text-[var(--text-primary)]">Newest First</span>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    Most recently installed mods at #01
+                  </span>
+                </button>
+
+                <button
+                  onClick={() => handleApplyAutoSort('date-asc')}
+                  className="w-full text-left px-2.5 py-2 hover:bg-[var(--bg-elevated)] rounded-lg text-xs flex flex-col gap-0.5 cursor-pointer transition-colors"
+                  type="button"
+                >
+                  <span className="font-semibold text-[var(--text-primary)]">Chronological (Oldest First)</span>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    Order by original installation timestamp
+                  </span>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Group Selector */}
+        <select
+          value={groupBy}
+          onChange={(e) => setGroupBy(e.target.value as GroupByMode)}
+          className="h-9 bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus:border-[var(--accent-bright)] rounded-lg px-2.5 text-[12.5px] text-[var(--text-primary)] focus:outline-none cursor-pointer"
+          title="Group installed mods"
+        >
+          <option value="none">Flat List</option>
+          <option value="category">Group by Type</option>
+          <option value="date">Group by Date</option>
+        </select>
+
+        <div className="ml-auto flex items-center gap-3 text-[12px] text-[var(--text-secondary)]">
+          <label className="flex items-center gap-1.5 cursor-pointer select-none hover:text-[var(--text-primary)]">
             <input
               type="checkbox"
               checked={updatesFirst}
               onChange={(e) => setUpdatesFirst(e.target.checked)}
-              className="accent-[#EA580C]"
+              className="accent-[#D97706] cursor-pointer"
             />
             <span>Updates first</span>
           </label>
 
-          <label className="flex items-center gap-1.5 cursor-pointer text-[#9AA3AF] hover:text-[#E8EAEE]">
+          <label className="flex items-center gap-1.5 cursor-pointer select-none hover:text-[var(--text-primary)]">
             <input
               type="checkbox"
               checked={hideDisabled}
               onChange={(e) => setHideDisabled(e.target.checked)}
-              className="accent-[#EA580C]"
+              className="accent-[#D97706] cursor-pointer"
             />
-            <span>Hide Disabled mods</span>
+            <span>Hide disabled</span>
           </label>
-        </div>
-
-        <div className="hidden xl:flex items-center gap-1.5 text-[11px] text-[#6B7480]">
-          <Layers className="w-3.5 h-3.5 text-[#EA580C]" />
-          <span>Drag enabled mods to set load order</span>
         </div>
       </div>
 
-      {/* Installed Mod Grid */}
-      <div className="flex-1 overflow-y-auto pr-1">
+      {/* Installed Mod List */}
+      <div className="flex-1 overflow-y-auto pr-1 pb-6">
         {displayed.length === 0 ? (
-          <div className="h-64 flex flex-col items-center justify-center text-[#9AA3AF]">
-            <span className="text-4xl opacity-50 mb-2">📦</span>
-            <p className="text-base font-medium text-[#E8EAEE]">No installed mods found</p>
+          <div className="h-64 flex flex-col items-center justify-center text-center text-[var(--text-secondary)]">
+            <Package className="w-9 h-9 text-[var(--text-muted)] opacity-35 mb-2.5" />
+            <p className="text-sm font-semibold text-[var(--text-primary)]">No installed mods found</p>
             {searchText.trim() ? (
-              <div className="flex flex-col items-center gap-2 mt-1 text-center max-w-md">
-                <p className="text-sm">
-                  No installed mods found matching{' '}
-                  <span className="text-[#EA580C] font-semibold">"{searchText}"</span>. Try searching by name, author, or category.
+              <div className="flex flex-col items-center gap-2 mt-1 max-w-sm">
+                <p className="text-xs text-[var(--text-muted)]">
+                  No installed mods matched <span className="text-[var(--accent-bright)]">"{searchText}"</span>.
                 </p>
                 <button
                   type="button"
                   onClick={() => setSearchText('')}
-                  className="mt-1 px-3 py-1 bg-[#20252D] hover:bg-[#2A2F38] text-[#EA580C] text-xs font-semibold rounded border border-[#2A2F38] transition-colors cursor-pointer"
+                  className="mt-1 px-3 py-1.5 bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-[var(--accent-bright)] text-xs font-medium rounded-lg border border-[var(--border-subtle)] transition-colors cursor-pointer"
                 >
                   Clear Search
                 </button>
               </div>
             ) : (
-              <p className="text-sm">
+              <p className="text-xs text-[var(--text-muted)] mt-1 max-w-sm">
                 {filterMissingOnly
-                  ? 'No mods with missing dependencies found. Everything looks good!'
+                  ? 'All installed mods have their required dependencies satisfied.'
                   : selectedTagFilter !== 'All'
-                  ? `No mods found with tag "${selectedTagFilter}".`
-                  : 'Install mods from the Browse Mods tab or drop an archive.'}
+                  ? `No mods tagged "${selectedTagFilter}".`
+                  : 'Install mods from Browse Mods or drop an archive to get started.'}
               </p>
             )}
           </div>
         ) : groupBy === 'category' ? (
-          <div className="space-y-4 pb-6">
+          <div className="space-y-4">
             {categoryGroups.map((grp) => {
               if (grp.mods.length === 0) return null;
               const isCollapsed = Boolean(collapsedGroups[grp.id]);
               return (
-                <div
-                  key={grp.id}
-                  className="rounded-lg border border-[#23272E] bg-[#121418]/60 overflow-hidden shadow-xs"
-                >
-                  <div
-                    className={`flex items-center justify-between px-3.5 py-2.5 border-b border-[#23272E] ${grp.bgColor}`}
-                  >
+                <section key={grp.id} className="space-y-2">
+                  <div className="flex items-center justify-between px-2 py-1.5 border-b border-[var(--border-subtle)]">
                     <button
                       type="button"
                       onClick={() => toggleCollapseGroup(grp.id)}
-                      className="flex items-center gap-2.5 cursor-pointer text-left select-none"
+                      className="flex items-center gap-2 cursor-pointer text-left select-none"
                     >
                       {isCollapsed ? (
-                        <ChevronRight className="w-4 h-4 text-[#9AA3AF]" />
+                        <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
                       ) : (
-                        <ChevronDown className="w-4 h-4 text-[#9AA3AF]" />
+                        <ChevronDown className="w-4 h-4 text-[var(--text-muted)]" />
                       )}
-                      <span className="text-base">{grp.icon}</span>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-[#E8EAEE]">{grp.title}</span>
-                          <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-[#181B20] border border-[#2A2F38] text-[#9AA3AF]">
-                            {grp.mods.length} {grp.mods.length === 1 ? 'mod' : 'mods'}
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-[#6B7480]">{grp.subtitle}</span>
-                      </div>
+                      <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+                        {grp.title}
+                      </span>
+                      <span className="text-[11.5px] font-mono tabular-nums text-[var(--text-muted)]">
+                        ({grp.mods.length})
+                      </span>
                     </button>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 text-[11.5px]">
                       <button
                         type="button"
                         onClick={() => handleSelectGroupMods(grp.mods)}
-                        className="text-[11px] font-medium text-[#9AA3AF] hover:text-white bg-[#181B20] hover:bg-[#20252D] px-2.5 py-1 rounded border border-[#2A2F38] cursor-pointer transition-colors"
-                        title="Select all mods in this category"
+                        className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                       >
-                        Select All
+                        Select
                       </button>
+                      <span className="text-[var(--border-strong)]" aria-hidden="true">·</span>
                       <button
                         type="button"
                         onClick={() => handleEnableGroupMods(grp.mods)}
-                        className="text-[11px] font-medium text-[#22C55E] hover:text-white bg-[#0E2A18] hover:bg-[#16A34A] px-2.5 py-1 rounded border border-[#16A34A]/40 cursor-pointer transition-colors"
-                        title="Enable all mods in this category"
+                        className="text-[var(--green-bright)] hover:underline cursor-pointer"
                       >
-                        Enable All
+                        Enable all
                       </button>
+                      <span className="text-[var(--border-strong)]" aria-hidden="true">·</span>
                       <button
                         type="button"
                         onClick={() => handleDisableGroupMods(grp.mods)}
-                        className="text-[11px] font-medium text-[#EF4444] hover:text-white bg-[#2A1015] hover:bg-[#DC2626] px-2.5 py-1 rounded border border-[#EF4444]/40 cursor-pointer transition-colors"
-                        title="Disable all mods in this category"
+                        className="text-[var(--text-muted)] hover:text-[var(--danger-bright)] cursor-pointer"
                       >
-                        Disable All
+                        Disable all
                       </button>
                     </div>
                   </div>
 
                   {!isCollapsed && (
-                    <div className="p-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <div className="flex flex-col gap-1.5">
                       {grp.mods.map(renderModCard)}
                     </div>
                   )}
-                </div>
+                </section>
               );
             })}
           </div>
         ) : groupBy === 'date' ? (
-          <div className="space-y-4 pb-6">
+          <div className="space-y-4">
             {dateGroups.map((grp) => {
               if (grp.mods.length === 0) return null;
               const isCollapsed = Boolean(collapsedGroups[grp.id]);
               return (
-                <div
-                  key={grp.id}
-                  className="rounded-lg border border-[#23272E] bg-[#121418]/60 overflow-hidden shadow-xs"
-                >
-                  <div
-                    className={`flex items-center justify-between px-3.5 py-2.5 border-b border-[#23272E] ${grp.bgColor}`}
-                  >
+                <section key={grp.id} className="space-y-2">
+                  <div className="flex items-center justify-between px-2 py-1.5 border-b border-[var(--border-subtle)]">
                     <button
                       type="button"
                       onClick={() => toggleCollapseGroup(grp.id)}
-                      className="flex items-center gap-2.5 cursor-pointer text-left select-none"
+                      className="flex items-center gap-2 cursor-pointer text-left select-none"
                     >
                       {isCollapsed ? (
-                        <ChevronRight className="w-4 h-4 text-[#9AA3AF]" />
+                        <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
                       ) : (
-                        <ChevronDown className="w-4 h-4 text-[#9AA3AF]" />
+                        <ChevronDown className="w-4 h-4 text-[var(--text-muted)]" />
                       )}
-                      <span className="text-base">{grp.icon}</span>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold text-[#E8EAEE]">{grp.title}</span>
-                        <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-[#181B20] border border-[#2A2F38] text-[#9AA3AF]">
-                          {grp.mods.length} {grp.mods.length === 1 ? 'mod' : 'mods'}
-                        </span>
-                      </div>
+                      <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+                        {grp.title}
+                      </span>
+                      <span className="text-[11.5px] font-mono tabular-nums text-[var(--text-muted)]">
+                        ({grp.mods.length})
+                      </span>
                     </button>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleSelectGroupMods(grp.mods)}
-                        className="text-[11px] font-medium text-[#9AA3AF] hover:text-white bg-[#181B20] hover:bg-[#20252D] px-2.5 py-1 rounded border border-[#2A2F38] cursor-pointer transition-colors"
-                        title="Select all mods in this time group"
-                      >
-                        Select All
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectGroupMods(grp.mods)}
+                      className="text-[11.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      Select group
+                    </button>
                   </div>
 
                   {!isCollapsed && (
-                    <div className="p-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <div className="flex flex-col gap-1.5">
                       {grp.mods.map(renderModCard)}
                     </div>
                   )}
-                </div>
+                </section>
               );
             })}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pb-6">
+          <div className="flex flex-col gap-1.5">
             {displayed.map(renderModCard)}
           </div>
         )}

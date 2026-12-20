@@ -11,6 +11,7 @@ interface InstalledModThumbnailProps {
   missingDepSummary?: string[];
   onNavigateConflicts?: () => void;
   className?: string;
+  compact?: boolean;
 }
 
 export const InstalledModThumbnail: React.FC<InstalledModThumbnailProps> = ({
@@ -20,6 +21,7 @@ export const InstalledModThumbnail: React.FC<InstalledModThumbnailProps> = ({
   missingDepSummary = [],
   onNavigateConflicts,
   className = '',
+  compact = false,
 }) => {
   const candidateImages = useMemo(() => {
     const known =
@@ -41,81 +43,81 @@ export const InstalledModThumbnail: React.FC<InstalledModThumbnailProps> = ({
   const { currentImageUrl, isLoaded, hasAllFailed, handleImageError, handleImageLoad } =
     useCachedImageCandidates(candidateImages);
 
-  // Thematic Category Graphic Fallback Renderer
   const renderCategoryArtwork = () => {
     const nameLower = mod.name.toLowerCase();
     const idLower = mod.id.toLowerCase();
     const cat = (mod.categoryTitle || '').toLowerCase();
+    const iconSize = compact ? 'w-4 h-4' : 'w-7 h-7';
 
     if (cat.includes('bot') || nameLower.includes('bot') || nameLower.includes('sain') || nameLower.includes('brain')) {
       return (
-        <div className="w-full h-full bg-gradient-to-br from-[#1E1528] via-[#14121F] to-[#0D0B14] flex flex-col items-center justify-center p-2 relative select-none">
-          <Bot className="w-8 h-8 text-[#A78BFA] opacity-80" />
-          <span className="text-[9.5px] font-mono uppercase tracking-wider text-[#A78BFA] mt-1 font-semibold">BOTS</span>
+        <div className="w-full h-full bg-[#191526] flex flex-col items-center justify-center p-1 select-none">
+          <Bot className={`${iconSize} text-[#A78BFA] opacity-85`} />
+          {!compact && <span className="text-[9px] font-mono uppercase tracking-wider text-[#A78BFA] mt-1">BOTS</span>}
         </div>
       );
     }
 
     if (cat.includes('overhaul') || nameLower.includes('svm') || nameLower.includes('server') || mod.kind === 'Server') {
       return (
-        <div className="w-full h-full bg-gradient-to-br from-[#261B0F] via-[#1B140B] to-[#0F0C07] flex flex-col items-center justify-center p-2 relative select-none">
-          <Cpu className="w-8 h-8 text-[#FBBF24] opacity-80" />
-          <span className="text-[9.5px] font-mono uppercase tracking-wider text-[#FBBF24] mt-1 font-semibold">SERVER</span>
+        <div className="w-full h-full bg-[#22190F] flex flex-col items-center justify-center p-1 select-none">
+          <Cpu className={`${iconSize} text-[#F59E0B] opacity-85`} />
+          {!compact && <span className="text-[9px] font-mono uppercase tracking-wider text-[#F59E0B] mt-1">SERVER</span>}
         </div>
       );
     }
 
     if (cat.includes('visual') || cat.includes('retexture') || nameLower.includes('graphic') || nameLower.includes('light')) {
       return (
-        <div className="w-full h-full bg-gradient-to-br from-[#0B2228] via-[#08181D] to-[#050E12] flex flex-col items-center justify-center p-2 relative select-none">
-          <Eye className="w-8 h-8 text-[#22D3EE] opacity-80" />
-          <span className="text-[9.5px] font-mono uppercase tracking-wider text-[#22D3EE] mt-1 font-semibold">VISUALS</span>
+        <div className="w-full h-full bg-[#0C1F26] flex flex-col items-center justify-center p-1 select-none">
+          <Eye className={`${iconSize} text-[#38BDF8] opacity-85`} />
+          {!compact && <span className="text-[9px] font-mono uppercase tracking-wider text-[#38BDF8] mt-1">VISUALS</span>}
         </div>
       );
     }
 
     if (cat.includes('trader') || nameLower.includes('trader') || nameLower.includes('flea')) {
       return (
-        <div className="w-full h-full bg-gradient-to-br from-[#0B2519] via-[#081B12] to-[#040E0A] flex flex-col items-center justify-center p-2 relative select-none">
-          <ShoppingBag className="w-8 h-8 text-[#34D399] opacity-80" />
-          <span className="text-[9.5px] font-mono uppercase tracking-wider text-[#34D399] mt-1 font-semibold">TRADER</span>
+        <div className="w-full h-full bg-[#0D2118] flex flex-col items-center justify-center p-1 select-none">
+          <ShoppingBag className={`${iconSize} text-[#34D399] opacity-85`} />
+          {!compact && <span className="text-[9px] font-mono uppercase tracking-wider text-[#34D399] mt-1">TRADER</span>}
         </div>
       );
     }
 
     if (cat.includes('tool') || idLower.includes('commonlib') || nameLower.includes('wtt') || nameLower.includes('tool')) {
       return (
-        <div className="w-full h-full bg-gradient-to-br from-[#1E242B] via-[#15191E] to-[#0D1013] flex flex-col items-center justify-center p-2 relative select-none">
-          <Wrench className="w-8 h-8 text-[#94A3B8] opacity-80" />
-          <span className="text-[9.5px] font-mono uppercase tracking-wider text-[#94A3B8] mt-1 font-semibold">TOOLS</span>
+        <div className="w-full h-full bg-[#1A2029] flex flex-col items-center justify-center p-1 select-none">
+          <Wrench className={`${iconSize} text-[#94A3B8] opacity-85`} />
+          {!compact && <span className="text-[9px] font-mono uppercase tracking-wider text-[#94A3B8] mt-1">TOOLS</span>}
         </div>
       );
     }
 
     return (
-      <div className="w-full h-full bg-[#181B20] flex flex-col items-center justify-center p-2 relative select-none">
-        <Package className="w-8 h-8 text-[#EA580C] opacity-70" />
-        <span className="text-[9.5px] font-mono uppercase tracking-wider text-[#E8EAEE] mt-1 font-semibold">
-          {mod.name.slice(0, 10)}
-        </span>
+      <div className="w-full h-full bg-[var(--bg-elevated)] flex flex-col items-center justify-center p-1 select-none">
+        <Package className={`${iconSize} text-[var(--accent-bright)] opacity-80`} />
+        {!compact && (
+          <span className="text-[9px] font-mono uppercase tracking-wider text-[var(--text-secondary)] mt-1 truncate max-w-full">
+            {mod.name.slice(0, 10)}
+          </span>
+        )}
       </div>
     );
   };
 
   return (
     <div
-      className={`w-[125px] h-[125px] shrink-0 relative bg-[#181B20] rounded-md overflow-hidden self-center border border-[#23272E] ${
-        mod.isDisabled ? 'opacity-70 grayscale' : ''
+      className={`${
+        compact ? 'w-10 h-10 rounded-lg' : 'w-[120px] h-[120px] rounded-lg'
+      } shrink-0 relative bg-[var(--bg-input)] overflow-hidden border border-[var(--border-subtle)] ${
+        mod.isDisabled ? 'opacity-60 grayscale' : ''
       } ${className}`}
     >
-      {/* Loading shimmer */}
       {!isLoaded && !hasAllFailed && currentImageUrl && (
-        <div className="absolute inset-0 bg-[#16191F] flex items-center justify-center">
-          <div className="w-7 h-7 rounded border border-[#2A2F38] border-dashed animate-spin text-[#6B7480]" />
-        </div>
+        <div className="absolute inset-0 bg-[var(--bg-elevated)] animate-pulse" />
       )}
 
-      {/* Render Image */}
       {currentImageUrl && (
         <img
           src={currentImageUrl}
@@ -130,46 +132,39 @@ export const InstalledModThumbnail: React.FC<InstalledModThumbnailProps> = ({
         />
       )}
 
-      {/* Fallback Artwork */}
       {(!currentImageUrl || hasAllFailed) && renderCategoryArtwork()}
 
-      {/* Top-left: green SPT version badge */}
-      <div className="absolute top-1 left-1 bg-[#16A34A] rounded px-1.5 py-0.5 text-[9.5px] font-semibold text-white tracking-tight shadow">
-        SPT {mod.sptVersion || '4.x'}
-      </div>
+      {!compact && (
+        <>
+          <div className="absolute top-1 left-1 bg-[#16A34A] rounded px-1.5 py-0.5 text-[9.5px] font-semibold text-white tracking-tight">
+            SPT {mod.sptVersion || '4.x'}
+          </div>
 
-      {/* Top-right: Conflict Warning Badge */}
-      {collision && (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            if (onNavigateConflicts) onNavigateConflicts();
-          }}
-          className="absolute top-1 right-1 bg-[#3A2A10] border border-[#F59E0B] text-[#F59E0B] rounded px-1.5 py-0.5 text-[9.5px] font-bold flex items-center gap-0.5 cursor-pointer shadow hover:bg-[#4A3515] transition-colors z-10"
-          title={`${collision.relativePath}: ${collision.details}`}
-          type="button"
-        >
-          <AlertTriangle className="w-2.5 h-2.5" />
-          <span>CONFLICT</span>
-        </button>
-      )}
+          {collision && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onNavigateConflicts?.();
+              }}
+              className="absolute top-1 right-1 bg-[#3A2A10] border border-[#F59E0B] text-[#F59E0B] rounded px-1.5 py-0.5 text-[9.5px] font-bold flex items-center gap-0.5 cursor-pointer z-10"
+              title={`${collision.relativePath}: ${collision.details}`}
+              type="button"
+            >
+              <AlertTriangle className="w-2.5 h-2.5" />
+              <span>CONFLICT</span>
+            </button>
+          )}
 
-      {/* Bottom-left: Fika Compatible overlay */}
-      {mod.fikaCompatibility && !hasMissingDeps && (
-        <div className="absolute bottom-1 left-1 bg-[#0E2A18] border border-[#16A34A] rounded px-1.5 py-0.5 text-[9.5px] font-semibold text-[#22C55E] tracking-tight shadow">
-          Fika Compatible
-        </div>
-      )}
-
-      {/* Bottom-right: Missing Dependency Badge */}
-      {hasMissingDeps && (
-        <div
-          className="absolute bottom-1 right-1 bg-[#DC2626] border border-white/30 text-white rounded px-1.5 py-0.5 text-[9px] font-extrabold flex items-center gap-0.5 shadow-md animate-pulse"
-          title={`Missing dependencies: ${missingDepSummary.join(', ')}`}
-        >
-          <AlertCircle className="w-2.5 h-2.5" />
-          <span>MISSING DEP</span>
-        </div>
+          {hasMissingDeps && (
+            <div
+              className="absolute bottom-1 right-1 bg-[#DC2626] text-white rounded px-1.5 py-0.5 text-[9px] font-bold flex items-center gap-0.5"
+              title={`Missing dependencies: ${missingDepSummary.join(', ')}`}
+            >
+              <AlertCircle className="w-2.5 h-2.5" />
+              <span>MISSING DEP</span>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
