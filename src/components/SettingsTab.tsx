@@ -12,10 +12,21 @@ import {
   Cpu,
   Zap,
   Gauge,
+  ArchiveRestore,
+  FileUp,
+  ExternalLink,
+  CheckCircle2,
+  AlertCircle,
+  Keyboard,
 } from 'lucide-react';
 import { SettingsState, InstalledMod } from '../types';
 import { imageCacheService } from '../services/imageCacheService';
-import { getDetectedCpuCores } from '../services/desktopBridgeService';
+import { getDetectedCpuCores, isTauriDesktop } from '../services/desktopBridgeService';
+import {
+  AppUpdateCheckResult,
+  checkForAppUpdate,
+} from '../services/appUpdateService';
+import { APP_VERSION } from '../constants/appVersion';
 import { EmblemUploader } from './EmblemUploader';
 import { SptDirectorySection } from './settings/SptDirectorySection';
 import { DiagnosticLogSection } from './settings/DiagnosticLogSection';
@@ -30,6 +41,10 @@ interface SettingsTabProps {
   onClearTempFiles: () => void;
   onExportDiagnostics: () => void;
   onExportMods?: () => void;
+  onOpenConfigBackup?: () => void;
+  onOpenImportModlist?: () => void;
+  onOpenDownloadModal?: () => void;
+  onOpenShortcutsModal?: () => void;
   onShowToast: (title: string, message: string, type: 'success' | 'info' | 'warning' | 'error') => void;
   onPickDirectory?: () => void;
   onRescanMods?: (customPath?: string) => void;
@@ -47,6 +62,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onClearTempFiles,
   onExportDiagnostics,
   onExportMods,
+  onOpenConfigBackup,
+  onOpenImportModlist,
+  onOpenDownloadModal,
+  onOpenShortcutsModal,
   onShowToast,
 }) => {
   const [imageStats, setImageStats] = useState<{ count: number; totalSizeBytes: number }>({
@@ -54,7 +73,36 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     totalSizeBytes: 0,
   });
   const [isPreloading, setIsPreloading] = useState(false);
+  const [checkingAppUpdate, setCheckingAppUpdate] = useState(false);
+  const [appUpdateResult, setAppUpdateResult] = useState<AppUpdateCheckResult | null>(null);
+  const [appUpdateError, setAppUpdateError] = useState<string | null>(null);
   const { requestConfirm, confirmModalProps } = useConfirmDialog();
+
+  const handleCheckAppUpdate = async () => {
+    setCheckingAppUpdate(true);
+    setAppUpdateError(null);
+    try {
+      const result = await checkForAppUpdate();
+      setAppUpdateResult(result);
+      if (result.hasUpdate) {
+        onShowToast(
+          'App Update Available',
+          `Blacksite v${result.latestVersion} is available on GitHub Releases.`,
+          'info'
+        );
+      } else {
+        onShowToast('Up to Date', `You are running the latest version (v${APP_VERSION}).`, 'success');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to check GitHub Releases.';
+      setAppUpdateError(msg);
+      onShowToast('Update Check Failed', msg, 'warning');
+    } finally {
+      setCheckingAppUpdate(false);
+    }
+  };
+
+  const runtimeLabel = isTauriDesktop() ? 'Rust / Tauri v2 Desktop' : 'Web Preview';
 
   useEffect(() => {
     imageCacheService.getCacheStats().then(setImageStats);
@@ -499,7 +547,135 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         <EmblemUploader onShowToast={onShowToast} />
       </section>
 
-      {/* 7. Error & Diagnostic Logs */}
+      {/* 7. Application Updates & Backups */}
+      <section>
+        <h2 className="text-sm font-semibold text-[var(--text-primary)] mb-2 flex items-center gap-2">
+          <ArchiveRestore className="w-4 h-4 text-[var(--accent-bright)]" />
+          <span>Updates &amp; Backups</span>
+        </h2>
+        <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-4 space-y-3.5">
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-[var(--text-primary)]">
+                  Blacksite Mod Manager
+                </span>
+                <span className="text-[11px] font-mono text-[var(--accent-bright)] bg-[var(--accent-soft)] border border-[var(--accent-border)] px-1.5 py-0.5 rounded">
+                  v{APP_VERSION}
+                </span>
+                <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                  {runtimeLabel}
+                </span>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Check GitHub Releases for new native Rust / Tauri v2 builds.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={handleCheckAppUpdate}
+                disabled={checkingAppUpdate}
+                className="h-8 px-3 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-[var(--accent-bright)] ${checkingAppUpdate ? 'animate-spin' : ''}`} />
+                <span>{checkingAppUpdate ? 'Checking…' : 'Check for App Updates'}</span>
+              </button>
+              {onOpenDownloadModal && (
+                <button
+                  type="button"
+                  onClick={onOpenDownloadModal}
+                  className="h-8 px-3 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+                  <span>Desktop Builds</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {appUpdateResult && (
+            <div
+              className={`rounded-lg border px-3 py-2 text-xs flex items-center justify-between gap-3 flex-wrap ${
+                appUpdateResult.hasUpdate
+                  ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--text-primary)]'
+                  : 'bg-[var(--green-soft)] border-[var(--green-border)] text-[var(--green-bright)]'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                {appUpdateResult.hasUpdate
+                  ? `Update available: v${appUpdateResult.latestVersion} (installed: v${APP_VERSION})`
+                  : `Up to date on v${APP_VERSION}.`}
+              </span>
+              <a
+                href={appUpdateResult.releaseUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[var(--accent-bright)] hover:underline flex items-center gap-1"
+              >
+                <span>Open Release</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          )}
+
+          {appUpdateError && (
+            <div className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger-bright)] flex items-center gap-2">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>{appUpdateError}</span>
+            </div>
+          )}
+
+          <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
+              {onOpenConfigBackup && (
+                <button
+                  type="button"
+                  onClick={onOpenConfigBackup}
+                  className="h-8 px-3 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <ArchiveRestore className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+                  <span>Backup &amp; Restore Configs</span>
+                </button>
+              )}
+              {onOpenImportModlist && (
+                <button
+                  type="button"
+                  onClick={onOpenImportModlist}
+                  className="h-8 px-3 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <FileUp className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+                  <span>Import Modlist JSON</span>
+                </button>
+              )}
+              {onOpenShortcutsModal && (
+                <button
+                  type="button"
+                  onClick={onOpenShortcutsModal}
+                  className="h-8 px-3 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Keyboard className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+                  <span>Shortcuts (?)</span>
+                </button>
+              )}
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={settings.autoCheckAppUpdates !== false}
+                onChange={(e) => onUpdateSettings({ autoCheckAppUpdates: e.target.checked })}
+                className="accent-[var(--accent)] cursor-pointer"
+              />
+              <span>Auto-check app updates on startup</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      {/* 8. Error & Diagnostic Logs */}
       <DiagnosticLogSection onShowToast={onShowToast} onRequestConfirm={requestConfirm} />
 
       {/* Action Buttons Row */}

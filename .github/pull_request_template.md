@@ -11,7 +11,7 @@ Describe the changes introduced in this pull request and the rationale behind th
 ## Verification & Testing
 - [ ] TypeScript compilation passes (`npm run build`)
 - [ ] Codebase lint passes (`npm run lint`)
-- [ ] Tested in Windows Desktop environment (if modifying electron / IPC)
+- [ ] Tested in Windows Desktop environment (if modifying Tauri v2 / Rust IPC)
 - [ ] Verified SPT directory routing (SPT 3.x and 4.x layout)
 - [ ] Zero regression on mod installations, uninstallation, or launcher chain
 

@@ -9,15 +9,12 @@
     "url": "https://github.com/Manpig01/Blacksite_Mod_Manager.git"
   },
   "type": "module",
-  "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "tsc -b && vite build",
     "lint": "tsc -b",
     "test": "node --test tests/securityAndLayout.test.cjs",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
-    "package:win": "tsc -b && vite build && electron-builder --win --x64",
-    "release": "tsc -b && vite build && electron-builder --win --x64 --publish never",
     "tauri:dev": "npx --yes @tauri-apps/cli@2 dev",
     "tauri:build": "npx --yes @tauri-apps/cli@2 build --bundles nsis",
     "rust:check": "cargo check --manifest-path src-tauri/Cargo.toml",
@@ -37,8 +34,6 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^44.9.3",
-    "electron-builder": "^26.18.0",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.0",
     "vite": "^6.0.0"
@@ -48,66 +43,5 @@
     "@rollup/rollup-win32-x64-msvc": "^4.63.5",
     "@tailwindcss/oxide-win32-x64-msvc": "^4.3.3",
     "lightningcss-win32-x64-msvc": "^1.32.0"
-  },
-  "build": {
-    "appId": "com.blacksite.modmanager",
-    "productName": "Blacksite Mod Manager",
-    "electronLanguages": [
-      "en-US"
-    ],
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "dist/**/*",
-      "electron/**/*",
-      "public/**/*",
-      "package.json",
-      "!**/node_modules/7zip-bin/arm/**",
-      "!**/node_modules/7zip-bin/arm64/**",
-      "!**/node_modules/7zip-bin/ia32/**",
-      "!**/node_modules/7zip-bin/mac/**"
-    ],
-    "extraResources": [
-      {
-        "from": "electron/bin",
-        "to": "bin"
-      }
-    ],
-    "asarUnpack": [
-      "**/electron/bin/**/*",
-      "**/node_modules/7zip-bin/win/x64/**/*",
-      "**/node_modules/7zip-bin/linux/x64/**/*"
-    ],
-    "win": {
-      "icon": "public/app.ico",
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
-    },
-    "nsis": {
-      "artifactName": "Blacksite-Mod-Manager-Setup-${version}.${ext}",
-      "differentialPackage": true,
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "Blacksite Mod Manager"
-    },
-    "portable": {
-      "artifactName": "Blacksite-Mod-Manager-Portable-${version}.${ext}"
-    }
   }
 }

@@ -15,6 +15,10 @@ import {
   Power,
   FileDown,
   CornerDownLeft,
+  ArchiveRestore,
+  FileUp,
+  MonitorDown,
+  Keyboard,
 } from 'lucide-react';
 import { InstalledMod } from '../types';
 import { NavTabId } from './Sidebar';
@@ -33,6 +37,10 @@ interface CommandPaletteModalProps {
   onPickDirectory: () => void;
   onToggleTheme: () => void;
   onOpenExportMods: () => void;
+  onOpenConfigBackup?: () => void;
+  onOpenImportModlist?: () => void;
+  onOpenDownloadModal?: () => void;
+  onOpenShortcutsModal?: () => void;
   onEditModConfig: (mod: InstalledMod) => void;
   onToggleMod: (modId: string) => void;
 }
@@ -62,6 +70,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onPickDirectory,
   onToggleTheme,
   onOpenExportMods,
+  onOpenConfigBackup,
+  onOpenImportModlist,
+  onOpenDownloadModal,
+  onOpenShortcutsModal,
   onEditModConfig,
   onToggleMod,
 }) => {
@@ -143,6 +155,58 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         icon: FileDown,
         onSelect: onOpenExportMods,
       },
+      ...(onOpenImportModlist
+        ? [
+            {
+              id: 'act-import-modlist',
+              section: 'Actions' as const,
+              label: 'Import Modlist JSON',
+              subtitle: 'Preview and reinstall missing mods from an exported list',
+              keywords: 'import json modlist restore reinstall manifest',
+              icon: FileUp,
+              onSelect: onOpenImportModlist,
+            },
+          ]
+        : []),
+      ...(onOpenConfigBackup
+        ? [
+            {
+              id: 'act-config-backup',
+              section: 'Actions' as const,
+              label: 'Backup & Restore Mod Configs',
+              subtitle: 'Create timestamped snapshots or restore previous settings',
+              keywords: 'backup restore snapshot config settings json',
+              icon: ArchiveRestore,
+              onSelect: onOpenConfigBackup,
+            },
+          ]
+        : []),
+      ...(onOpenDownloadModal
+        ? [
+            {
+              id: 'act-app-update',
+              section: 'Actions' as const,
+              label: 'Desktop Builds & App Updates',
+              subtitle: 'Download Rust / Tauri v2 builds and check GitHub Releases',
+              keywords: 'desktop tauri rust download release update app',
+              icon: MonitorDown,
+              onSelect: onOpenDownloadModal,
+            },
+          ]
+        : []),
+      ...(onOpenShortcutsModal
+        ? [
+            {
+              id: 'act-shortcuts',
+              section: 'Actions' as const,
+              label: 'Keyboard Shortcuts',
+              subtitle: 'View global, editor, and drag-and-drop hotkeys',
+              keywords: 'keyboard shortcuts hotkeys help cheat sheet keys',
+              icon: Keyboard,
+              onSelect: onOpenShortcutsModal,
+            },
+          ]
+        : []),
     ];
 
     const nav: CommandItem[] = [
@@ -218,6 +282,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     onPickDirectory,
     onToggleTheme,
     onOpenExportMods,
+    onOpenConfigBackup,
+    onOpenImportModlist,
+    onOpenDownloadModal,
+    onOpenShortcutsModal,
     onNavigateTab,
     onEditModConfig,
     onToggleMod,

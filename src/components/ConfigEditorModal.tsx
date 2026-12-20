@@ -10,8 +10,91 @@ import {
   Wand2,
   ChevronUp,
   ChevronDown,
+  Replace,
+  GitCompareArrows,
 } from 'lucide-react';
 import { InstalledMod, ConfigFile } from '../types';
+
+interface DiffLine {
+  type: 'same' | 'add' | 'remove';
+  oldLine?: number;
+  newLine?: number;
+  text: string;
+}
+
+function computeSimpleLineDiff(baseText: string, nextText: string): { lines: DiffLine[]; added: number; removed: number } {
+  const a = baseText.split('\n');
+  const b = nextText.split('\n');
+  const maxLines = 1500;
+  if (a.length > maxLines || b.length > maxLines) {
+    // Fallback index-based diff for very large files to keep UI snappy
+    const lines: DiffLine[] = [];
+    let added = 0;
+    let removed = 0;
+    const len = Math.max(a.length, b.length);
+    for (let i = 0; i < len; i++) {
+      if (a[i] === b[i]) {
+        lines.push({ type: 'same', oldLine: i + 1, newLine: i + 1, text: a[i] ?? '' });
+      } else {
+        if (i < a.length) {
+          lines.push({ type: 'remove', oldLine: i + 1, text: a[i] });
+          removed++;
+        }
+        if (i < b.length) {
+          lines.push({ type: 'add', newLine: i + 1, text: b[i] });
+          added++;
+        }
+      }
+    }
+    return { lines, added, removed };
+  }
+
+  // Standard LCS dynamic programming diff
+  const m = a.length;
+  const n = b.length;
+  const dp: Uint16Array[] = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      if (a[i] === b[j]) {
+        dp[i][j] = dp[i + 1][j + 1] + 1;
+      } else {
+        dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
+      }
+    }
+  }
+
+  const lines: DiffLine[] = [];
+  let i = 0;
+  let j = 0;
+  let added = 0;
+  let removed = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j]) {
+      lines.push({ type: 'same', oldLine: i + 1, newLine: j + 1, text: a[i] });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      lines.push({ type: 'remove', oldLine: i + 1, text: a[i] });
+      removed++;
+      i++;
+    } else {
+      lines.push({ type: 'add', newLine: j + 1, text: b[j] });
+      added++;
+      j++;
+    }
+  }
+  while (i < m) {
+    lines.push({ type: 'remove', oldLine: i + 1, text: a[i] });
+    removed++;
+    i++;
+  }
+  while (j < n) {
+    lines.push({ type: 'add', newLine: j + 1, text: b[j] });
+    added++;
+    j++;
+  }
+  return { lines, added, removed };
+}
 
 interface ConfigEditorModalProps {
   mod: InstalledMod | null;
@@ -38,10 +121,15 @@ export const ConfigEditorModal: React.FC<ConfigEditorModalProps> = ({
   const [confirmForceSave, setConfirmForceSave] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
 
-  // Find-in-file state
+  // Find & Replace state
   const [showFindBar, setShowFindBar] = useState<boolean>(false);
   const [findQuery, setFindQuery] = useState<string>('');
+  const [replaceQuery, setReplaceQuery] = useState<string>('');
   const [activeMatchIdx, setActiveMatchIdx] = useState<number>(0);
+
+  // Diff view state
+  const [viewMode, setViewMode] = useState<'edit' | 'diff'>('edit');
+  const [diffTarget, setDiffTarget] = useState<string>('saved');
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const findInputRef = useRef<HTMLInputElement | null>(null);
@@ -58,7 +146,10 @@ export const ConfigEditorModal: React.FC<ConfigEditorModalProps> = ({
       setConfirmForceSave(false);
       setShowFindBar(false);
       setFindQuery('');
+      setReplaceQuery('');
       setActiveMatchIdx(0);
+      setViewMode('edit');
+      setDiffTarget('saved');
     }
   }, [mod]);
 
@@ -222,6 +313,43 @@ export const ConfigEditorModal: React.FC<ConfigEditorModalProps> = ({
     onShowToast('Backup Restored', 'Restored snapshot into editor. Press Ctrl+S or Save to commit.', 'info');
   };
 
+  const handleReplaceCurrent = () => {
+    const q = findQuery;
+    if (!q || matchPositions.length === 0) return;
+    const wrappedIdx = ((activeMatchIdx % matchPositions.length) + matchPositions.length) % matchPositions.length;
+    const pos = matchPositions[wrappedIdx];
+    const next = content.slice(0, pos) + replaceQuery + content.slice(pos + q.length);
+    handleContentChange(next);
+  };
+
+  const handleReplaceAll = () => {
+    const q = findQuery;
+    if (!q || matchPositions.length === 0) return;
+    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(escaped, 'gi');
+    const count = matchPositions.length;
+    const next = content.replace(regex, () => replaceQuery);
+    handleContentChange(next);
+    setActiveMatchIdx(0);
+    onShowToast('Replaced All', `Replaced ${count} occurrence${count === 1 ? '' : 's'} of "${q}".`, 'info');
+  };
+
+  const diffBaseContent = useMemo(() => {
+    if (!activeFile) return '';
+    if (diffTarget === 'saved') return activeFile.content || '';
+    if (diffTarget === 'original') return activeFile.originalContent ?? activeFile.content ?? '';
+    if (diffTarget.startsWith('backup:')) {
+      const idx = Number(diffTarget.slice(7));
+      return activeFile.backups?.[idx]?.content ?? activeFile.content ?? '';
+    }
+    return activeFile.content || '';
+  }, [activeFile, diffTarget]);
+
+  const diffResult = useMemo(() => {
+    if (viewMode !== 'diff') return { lines: [] as DiffLine[], added: 0, removed: 0 };
+    return computeSimpleLineDiff(diffBaseContent, content);
+  }, [viewMode, diffBaseContent, content]);
+
   const isJsonFile = activeFile?.fileType === 'json';
 
   return (
@@ -272,6 +400,20 @@ export const ConfigEditorModal: React.FC<ConfigEditorModalProps> = ({
             >
               <Search className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Find</span>
+            </button>
+
+            <button
+              onClick={() => setViewMode((m) => (m === 'diff' ? 'edit' : 'diff'))}
+              className={`h-8 px-2.5 rounded-lg border text-xs flex items-center gap-1.5 transition-colors cursor-pointer ${
+                viewMode === 'diff'
+                  ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-bright)]'
+                  : 'bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+              title="Toggle Diff View against saved, original, or backup snapshot"
+              type="button"
+            >
+              <GitCompareArrows className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{viewMode === 'diff' ? 'Edit' : 'Diff'}</span>
             </button>
 
             {isJsonFile && (
@@ -340,60 +482,94 @@ export const ConfigEditorModal: React.FC<ConfigEditorModalProps> = ({
           ))}
         </div>
 
-        {/* Find Bar */}
+        {/* Find & Replace Bar */}
         {showFindBar && (
-          <div className="px-4 py-2 bg-[var(--bg-elevated)] border-b border-[var(--border-subtle)] flex items-center gap-2 text-xs">
-            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-            <input
-              ref={findInputRef}
-              type="text"
-              value={findQuery}
-              onChange={(e) => {
-                setFindQuery(e.target.value);
-                setActiveMatchIdx(0);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  jumpToMatch(e.shiftKey ? activeMatchIdx - 1 : activeMatchIdx + 1);
-                }
-              }}
-              placeholder="Find in file... (Enter for next, Shift+Enter for previous)"
-              className="flex-1 bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-bright)] rounded-md px-2.5 py-1 text-xs font-mono text-[var(--text-primary)] focus:outline-none"
-            />
-            <span className="font-mono tabular-nums text-[11px] text-[var(--text-muted)] min-w-[70px] text-right">
-              {findQuery.trim()
-                ? matchPositions.length > 0
-                  ? `${Math.min(activeMatchIdx + 1, matchPositions.length)} / ${matchPositions.length}`
-                  : '0 matches'
-                : 'Type to find'}
-            </span>
-            <button
-              type="button"
-              disabled={matchPositions.length === 0}
-              onClick={() => jumpToMatch(activeMatchIdx - 1)}
-              className="p-1 rounded bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] disabled:opacity-35 text-[var(--text-primary)] border border-[var(--border-subtle)] cursor-pointer disabled:cursor-not-allowed"
-              title="Previous match (Shift+Enter)"
-            >
-              <ChevronUp className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={matchPositions.length === 0}
-              onClick={() => jumpToMatch(activeMatchIdx + 1)}
-              className="p-1 rounded bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] disabled:opacity-35 text-[var(--text-primary)] border border-[var(--border-subtle)] cursor-pointer disabled:cursor-not-allowed"
-              title="Next match (Enter)"
-            >
-              <ChevronDown className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowFindBar(false)}
-              className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-              title="Close Find"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+          <div className="px-4 py-2 bg-[var(--bg-elevated)] border-b border-[var(--border-subtle)] space-y-1.5 text-xs">
+            <div className="flex items-center gap-2">
+              <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+              <input
+                ref={findInputRef}
+                type="text"
+                value={findQuery}
+                onChange={(e) => {
+                  setFindQuery(e.target.value);
+                  setActiveMatchIdx(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    jumpToMatch(e.shiftKey ? activeMatchIdx - 1 : activeMatchIdx + 1);
+                  }
+                }}
+                placeholder="Find in file... (Enter for next, Shift+Enter for previous)"
+                className="flex-1 bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-bright)] rounded-md px-2.5 py-1 text-xs font-mono text-[var(--text-primary)] focus:outline-none"
+              />
+              <span className="font-mono tabular-nums text-[11px] text-[var(--text-muted)] min-w-[70px] text-right">
+                {findQuery.trim()
+                  ? matchPositions.length > 0
+                    ? `${Math.min(activeMatchIdx + 1, matchPositions.length)} / ${matchPositions.length}`
+                    : '0 matches'
+                  : 'Type to find'}
+              </span>
+              <button
+                type="button"
+                disabled={matchPositions.length === 0}
+                onClick={() => jumpToMatch(activeMatchIdx - 1)}
+                className="p-1 rounded bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] disabled:opacity-35 text-[var(--text-primary)] border border-[var(--border-subtle)] cursor-pointer disabled:cursor-not-allowed"
+                title="Previous match (Shift+Enter)"
+              >
+                <ChevronUp className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={matchPositions.length === 0}
+                onClick={() => jumpToMatch(activeMatchIdx + 1)}
+                className="p-1 rounded bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] disabled:opacity-35 text-[var(--text-primary)] border border-[var(--border-subtle)] cursor-pointer disabled:cursor-not-allowed"
+                title="Next match (Enter)"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFindBar(false)}
+                className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                title="Close Find & Replace"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <Replace className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+              <input
+                type="text"
+                value={replaceQuery}
+                onChange={(e) => setReplaceQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleReplaceCurrent();
+                  }
+                }}
+                placeholder="Replace with..."
+                className="flex-1 bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-bright)] rounded-md px-2.5 py-1 text-xs font-mono text-[var(--text-primary)] focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={!findQuery || matchPositions.length === 0}
+                onClick={handleReplaceCurrent}
+                className="h-7 px-2.5 rounded-md bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] disabled:opacity-35 border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer disabled:cursor-not-allowed"
+              >
+                Replace
+              </button>
+              <button
+                type="button"
+                disabled={!findQuery || matchPositions.length === 0}
+                onClick={handleReplaceAll}
+                className="h-7 px-2.5 rounded-md bg-[var(--accent-soft)] hover:bg-[var(--accent)] disabled:opacity-35 border border-[var(--accent-border)] text-[11px] font-semibold text-[var(--accent-bright)] hover:text-white cursor-pointer disabled:cursor-not-allowed transition-colors"
+              >
+                Replace All
+              </button>
+            </div>
           </div>
         )}
 
@@ -513,16 +689,74 @@ export const ConfigEditorModal: React.FC<ConfigEditorModalProps> = ({
           </div>
         )}
 
-        {/* Editor Body */}
-        <div className="flex-1 bg-[var(--bg-input)] p-4 font-mono text-[13px] overflow-hidden flex flex-col">
-          <textarea
-            ref={textareaRef}
-            value={content}
-            onChange={(e) => handleContentChange(e.target.value)}
-            spellCheck={false}
-            className="w-full flex-1 bg-transparent text-[var(--text-primary)] font-mono leading-relaxed resize-none focus:outline-none focus:ring-0 select-text"
-          />
-        </div>
+        {/* Editor or Diff Body */}
+        {viewMode === 'diff' ? (
+          <div className="flex-1 flex flex-col bg-[var(--bg-input)] overflow-hidden">
+            <div className="px-4 py-2 bg-[var(--bg-elevated)] border-b border-[var(--border-subtle)] flex items-center justify-between gap-3 flex-wrap text-xs">
+              <div className="flex items-center gap-2">
+                <span className="text-[var(--text-secondary)] font-medium">Compare against:</span>
+                <select
+                  value={diffTarget}
+                  onChange={(e) => setDiffTarget(e.target.value)}
+                  className="h-7 px-2 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none cursor-pointer"
+                >
+                  <option value="saved">Last Saved Version</option>
+                  <option value="original">Original (On Scan)</option>
+                  {(activeFile?.backups || []).map((b, idx) => (
+                    <option key={idx} value={`backup:${idx}`}>
+                      Backup: {new Date(b.timestamp).toLocaleString()}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-3 font-mono tabular-nums text-[11px]">
+                <span className="text-[var(--green-bright)]">+{diffResult.added} added</span>
+                <span className="text-[var(--danger-bright)]">-{diffResult.removed} removed</span>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto p-3 font-mono text-[12px] leading-relaxed">
+              {diffResult.added === 0 && diffResult.removed === 0 ? (
+                <div className="py-12 text-center text-xs text-[var(--text-muted)]">
+                  No differences between the current buffer and the selected reference.
+                </div>
+              ) : (
+                diffResult.lines.map((line, idx) => (
+                  <div
+                    key={idx}
+                    className={`flex items-start gap-2 px-2 whitespace-pre-wrap break-all rounded-xs ${
+                      line.type === 'add'
+                        ? 'bg-[var(--green-soft)] text-[var(--green-bright)]'
+                        : line.type === 'remove'
+                        ? 'bg-[var(--danger-soft)] text-[var(--danger-bright)]'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <span className="w-8 shrink-0 text-right opacity-50 select-none">
+                      {line.oldLine ?? ''}
+                    </span>
+                    <span className="w-8 shrink-0 text-right opacity-50 select-none">
+                      {line.newLine ?? ''}
+                    </span>
+                    <span className="w-3 shrink-0 select-none font-bold">
+                      {line.type === 'add' ? '+' : line.type === 'remove' ? '-' : ' '}
+                    </span>
+                    <span className="flex-1">{line.text || ' '}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 bg-[var(--bg-input)] p-4 font-mono text-[13px] overflow-hidden flex flex-col">
+            <textarea
+              ref={textareaRef}
+              value={content}
+              onChange={(e) => handleContentChange(e.target.value)}
+              spellCheck={false}
+              className="w-full flex-1 bg-transparent text-[var(--text-primary)] font-mono leading-relaxed resize-none focus:outline-none focus:ring-0 select-text"
+            />
+          </div>
+        )}
 
         {/* Footer */}
         <div className="px-4 py-2 bg-[var(--bg-sidebar)] border-t border-[var(--border-subtle)] flex items-center justify-between text-[11.5px] text-[var(--text-muted)]">

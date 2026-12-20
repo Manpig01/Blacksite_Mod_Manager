@@ -104,7 +104,6 @@ pub fn resolve_7za_binary() -> Option<PathBuf> {
     }
 
     if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("electron").join("bin").join(bin_subdir).join(exe_name));
         candidates.push(
             cwd.join("node_modules")
                 .join("7zip-bin")

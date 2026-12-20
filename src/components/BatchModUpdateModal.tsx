@@ -1,6 +1,20 @@
 import React, { useState, useEffect } from 'react';
-import { X, ArrowUpCircle, Check, Loader2, ShieldCheck, RefreshCw, AlertCircle, ArrowRight } from 'lucide-react';
+import {
+  X,
+  ArrowUpCircle,
+  Check,
+  Loader2,
+  ShieldCheck,
+  RefreshCw,
+  AlertCircle,
+  ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  FileText,
+} from 'lucide-react';
 import { InstalledMod } from '../types';
+import { apiService } from '../services/apiService';
+import { SafeHtmlContent } from '../utils/safeHtmlRenderer';
 
 interface BatchModUpdateModalProps {
   isOpen: boolean;
@@ -26,6 +40,8 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
   const [statuses, setStatuses] = useState<Record<string, ModUpdateStatus>>({});
   const [currentIndex, setCurrentIndex] = useState<number>(-1);
   const [completedCount, setCompletedCount] = useState(0);
+  const [expandedChangelogId, setExpandedChangelogId] = useState<string | null>(null);
+  const [changelogMap, setChangelogMap] = useState<Record<string, { loading: boolean; html: string | null; version?: string }>>({});
 
   useEffect(() => {
     if (isOpen) {
@@ -34,6 +50,7 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
       setIsProcessing(false);
       setCurrentIndex(-1);
       setCompletedCount(0);
+      setExpandedChangelogId(null);
     }
   }, [isOpen, modsToUpdate]);
 
@@ -66,6 +83,40 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
       setSelectedIds(new Set());
     } else {
       setSelectedIds(new Set(modsToUpdate.map((m) => m.id)));
+    }
+  };
+
+  const handleToggleChangelog = async (mod: InstalledMod, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (expandedChangelogId === mod.id) {
+      setExpandedChangelogId(null);
+      return;
+    }
+    setExpandedChangelogId(mod.id);
+    if (changelogMap[mod.id] && !changelogMap[mod.id].loading) return;
+
+    if (!mod.modId) {
+      setChangelogMap((prev) => ({ ...prev, [mod.id]: { loading: false, html: null } }));
+      return;
+    }
+
+    setChangelogMap((prev) => ({ ...prev, [mod.id]: { loading: true, html: null } }));
+    try {
+      const versions = await apiService.getModVersions(mod.modId);
+      const target =
+        (mod.latestVersion &&
+          versions.find((v) => v.version.replace(/^v/i, '') === mod.latestVersion!.replace(/^v/i, ''))) ||
+        versions[0];
+      setChangelogMap((prev) => ({
+        ...prev,
+        [mod.id]: {
+          loading: false,
+          html: target?.description?.trim() ? target.description : null,
+          version: target?.version || mod.latestVersion,
+        },
+      }));
+    } catch {
+      setChangelogMap((prev) => ({ ...prev, [mod.id]: { loading: false, html: null } }));
     }
   };
 
@@ -211,83 +262,119 @@ export const BatchModUpdateModal: React.FC<BatchModUpdateModalProps> = ({
               {modsToUpdate.map((mod) => {
                 const isSelected = selectedIds.has(mod.id);
                 const status = statuses[mod.id] || 'idle';
+                const isChangelogOpen = expandedChangelogId === mod.id;
+                const changelog = changelogMap[mod.id];
 
                 return (
                   <div
                     key={mod.id}
-                    onClick={() => !isProcessing && toggleSelect(mod.id)}
-                    className={`p-3 rounded-xl border transition-colors flex items-center justify-between gap-3 text-xs cursor-pointer ${
+                    className={`rounded-xl border transition-colors overflow-hidden text-xs ${
                       isSelected
                         ? 'bg-[var(--bg-elevated)] border-[var(--border-strong)]'
-                        : 'bg-[var(--bg-input)] border-[var(--border-subtle)] opacity-60'
+                        : 'bg-[var(--bg-input)] border-[var(--border-subtle)] opacity-75'
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => toggleSelect(mod.id)}
-                        disabled={isProcessing}
-                        className="accent-[var(--accent)] cursor-pointer"
-                        onClick={(e) => e.stopPropagation()}
-                      />
-
-                      {mod.thumbnail ? (
-                        <img
-                          src={mod.thumbnail}
-                          alt={mod.name}
-                          className="w-9 h-9 rounded-md object-cover bg-[var(--bg-surface)] border border-[var(--border-subtle)] shrink-0"
-                          onError={(e) => ((e.target as HTMLElement).style.display = 'none')}
+                    <div
+                      onClick={() => !isProcessing && toggleSelect(mod.id)}
+                      className="p-3 flex items-center justify-between gap-3 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelect(mod.id)}
+                          disabled={isProcessing}
+                          className="accent-[var(--accent)] cursor-pointer"
+                          onClick={(e) => e.stopPropagation()}
                         />
-                      ) : (
-                        <div className="w-9 h-9 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 text-[var(--text-muted)] font-semibold text-xs">
-                          {mod.name.slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
 
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[var(--text-primary)] truncate">{mod.name}</div>
-                        <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5 mt-0.5">
-                          <span>{mod.author || 'Community Author'}</span>
-                          <span>·</span>
-                          <span>{mod.kind}</span>
+                        {mod.thumbnail ? (
+                          <img
+                            src={mod.thumbnail}
+                            alt={mod.name}
+                            className="w-9 h-9 rounded-md object-cover bg-[var(--bg-surface)] border border-[var(--border-subtle)] shrink-0"
+                            onError={(e) => ((e.target as HTMLElement).style.display = 'none')}
+                          />
+                        ) : (
+                          <div className="w-9 h-9 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 text-[var(--text-muted)] font-semibold text-xs">
+                            {mod.name.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[var(--text-primary)] truncate">{mod.name}</div>
+                          <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <span>{mod.author || 'Community Author'}</span>
+                            <span>·</span>
+                            <span>{mod.kind}</span>
+                            <span>·</span>
+                            <button
+                              type="button"
+                              onClick={(e) => handleToggleChangelog(mod, e)}
+                              className="inline-flex items-center gap-1 text-[var(--accent-bright)] hover:underline cursor-pointer"
+                            >
+                              <FileText className="w-3 h-3" />
+                              <span>Changelog</span>
+                              {isChangelogOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3 shrink-0">
+                        <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                          <span className="text-[var(--text-secondary)] bg-[var(--bg-surface)] px-2 py-0.5 rounded border border-[var(--border-subtle)]">
+                            v{mod.version}
+                          </span>
+                          <ArrowRight className="w-3 h-3 text-[var(--accent-bright)]" />
+                          <span className="font-semibold bg-[var(--accent-soft)] border border-[var(--accent-border)] px-2 py-0.5 rounded text-[var(--accent-bright)]">
+                            v{mod.latestVersion || 'Latest'}
+                          </span>
+                        </div>
+
+                        <div className="w-20 flex justify-end">
+                          {status === 'idle' && <span className="text-[11px] text-[var(--text-muted)]">Ready</span>}
+                          {status === 'updating' && (
+                            <span className="text-[11px] text-[var(--accent-bright)] flex items-center gap-1 font-medium">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              Updating...
+                            </span>
+                          )}
+                          {status === 'completed' && (
+                            <span className="text-[11px] text-[var(--green-bright)] flex items-center gap-1 font-medium">
+                              <Check className="w-3.5 h-3.5" />
+                              Updated
+                            </span>
+                          )}
+                          {status === 'failed' && (
+                            <span className="text-[11px] text-[var(--danger-bright)] flex items-center gap-1 font-medium">
+                              <AlertCircle className="w-3.5 h-3.5" />
+                              Failed
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
-                      <div className="flex items-center gap-1.5 font-mono text-[11px]">
-                        <span className="text-[var(--text-secondary)] bg-[var(--bg-surface)] px-2 py-0.5 rounded border border-[var(--border-subtle)]">
-                          v{mod.version}
-                        </span>
-                        <ArrowRight className="w-3 h-3 text-[var(--accent-bright)]" />
-                        <span className="font-semibold bg-[var(--accent-soft)] border border-[var(--accent-border)] px-2 py-0.5 rounded text-[var(--accent-bright)]">
-                          v{mod.latestVersion || 'Latest'}
-                        </span>
-                      </div>
-
-                      <div className="w-20 flex justify-end">
-                        {status === 'idle' && <span className="text-[11px] text-[var(--text-muted)]">Ready</span>}
-                        {status === 'updating' && (
-                          <span className="text-[11px] text-[var(--accent-bright)] flex items-center gap-1 font-medium">
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            Updating...
-                          </span>
-                        )}
-                        {status === 'completed' && (
-                          <span className="text-[11px] text-[var(--green-bright)] flex items-center gap-1 font-medium">
-                            <Check className="w-3.5 h-3.5" />
-                            Updated
-                          </span>
-                        )}
-                        {status === 'failed' && (
-                          <span className="text-[11px] text-[var(--danger-bright)] flex items-center gap-1 font-medium">
-                            <AlertCircle className="w-3.5 h-3.5" />
-                            Failed
-                          </span>
+                    {isChangelogOpen && (
+                      <div className="px-4 py-3 bg-[var(--bg-input)] border-t border-[var(--border-subtle)] text-[11.5px] text-[var(--text-secondary)] max-h-48 overflow-y-auto">
+                        {changelog?.loading ? (
+                          <div className="flex items-center gap-2 text-[var(--text-muted)] py-2">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-bright)]" />
+                            <span>Loading release notes…</span>
+                          </div>
+                        ) : changelog?.html ? (
+                          <div className="space-y-1.5">
+                            <div className="text-[10.5px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                              Release Notes · v{(changelog.version || mod.latestVersion || '').replace(/^v/i, '')}
+                            </div>
+                            <SafeHtmlContent html={changelog.html} className="prose prose-invert prose-xs max-w-none leading-relaxed" />
+                          </div>
+                        ) : (
+                          <p className="text-[var(--text-muted)]">No changelog notes published for this release.</p>
                         )}
                       </div>
-                    </div>
+                    )}
                   </div>
                 );
               })}

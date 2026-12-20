@@ -1,30 +1,29 @@
 import { useState, useCallback } from 'react';
-import { ToastMessage } from '../types';
+import { ToastAction, ToastMessage } from '../types';
 
 export type ShowToastFn = (
   title: string,
   message: string,
-  type?: 'success' | 'info' | 'warning' | 'error'
+  type?: 'success' | 'info' | 'warning' | 'error',
+  action?: ToastAction
 ) => void;
 
 export function useToastQueue() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const showToast: ShowToastFn = useCallback((title, message, type = 'info') => {
+  const showToast: ShowToastFn = useCallback((title, message, type = 'info', action) => {
     setToasts((prev) => {
-      // Deduplicate: if an identical toast title & message was triggered in the last 2 seconds, ignore
-      const isDuplicate = prev.some(
-        (t) => t.title === title && t.message === message
-      );
+      // Deduplicate non-action toasts with identical title & message
+      const isDuplicate = !action && prev.some((t) => t.title === title && t.message === message);
       if (isDuplicate) return prev;
 
       const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const durationMs = action ? 6500 : 4000;
       setTimeout(() => {
         setToasts((curr) => curr.filter((t) => t.id !== id));
-      }, 4000);
+      }, durationMs);
 
-      // Keep at most 4 toasts visible at once for clean viewport appearance
-      const next = [...prev, { id, title, message, type }];
+      const next = [...prev, { id, title, message, type, action }];
       return next.length > 4 ? next.slice(next.length - 4) : next;
     });
   }, []);

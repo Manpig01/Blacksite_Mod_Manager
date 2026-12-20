@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { ChevronLeft, ChevronRight, Upload } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Heart, Compass } from 'lucide-react';
 import { Mod, ModCategory, SptVersionInfo, CatalogSortOption, InstalledMod, ModVersion } from '../types';
 import { apiService, CatalogQueryResult, isAbortError } from '../services/apiService';
 import { storageService } from '../services/storageService';
@@ -60,7 +60,8 @@ export const BrowseModsTab: React.FC<BrowseModsTabProps> = ({
     isOfflineFallback: false,
   });
   const [loading, setLoading] = useState<boolean>(true);
-  const [isDragOver, setIsDragOver] = useState<boolean>(false);
+  const [favoriteModsCache, setFavoriteModsCache] = useState<Record<number, Mod>>({});
+  const [favoritesLoading, setFavoritesLoading] = useState<boolean>(false);
   const [selectedDetailMod, setSelectedDetailMod] = useState<Mod | null>(null);
 
   // Precomputed O(1) Set and array of installed GUIDs/IDs
@@ -271,19 +272,6 @@ export const BrowseModsTab: React.FC<BrowseModsTabProps> = ({
     setCurrentPage(1);
   }, []);
 
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragOver(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      const file = e.dataTransfer.files[0];
-      if (file.name.endsWith('.zip') || file.name.endsWith('.7z') || file.name.endsWith('.rar')) {
-        onInstallFromFile(file);
-      } else {
-        onShowToast('Unsupported Archive', 'Only .zip, .7z, or .rar files are supported.', 'warning');
-      }
-    }
-  };
-
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       const file = e.target.files[0];
@@ -292,36 +280,123 @@ export const BrowseModsTab: React.FC<BrowseModsTabProps> = ({
     }
   };
 
-  const visibleMods = useMemo(
-    () =>
-      favoritesOnly
-        ? queryResult.mods.filter((m) => favoriteIds.has(m.id))
-        : queryResult.mods,
-    [queryResult.mods, favoritesOnly, favoriteIds]
-  );
+  // Hydrate favorite mods cache from current catalog page
+  useEffect(() => {
+    const additions: Record<number, Mod> = {};
+    for (const m of queryResult.mods) {
+      if (favoriteIds.has(m.id) && !favoriteModsCache[m.id]) {
+        additions[m.id] = m;
+      }
+    }
+    if (Object.keys(additions).length > 0) {
+      setFavoriteModsCache((prev) => ({ ...prev, ...additions }));
+    }
+  }, [queryResult.mods, favoriteIds, favoriteModsCache]);
+
+  // Fetch any favorited mod IDs that aren't cached yet when Favorites tab is opened
+  useEffect(() => {
+    if (!favoritesOnly || favoriteIds.size === 0) return;
+    const missingIds = Array.from(favoriteIds).filter((id) => !favoriteModsCache[id]);
+    if (missingIds.length === 0) return;
+
+    let cancelled = false;
+    setFavoritesLoading(true);
+    Promise.allSettled(missingIds.map((id) => apiService.getMod(id)))
+      .then((results) => {
+        if (cancelled) return;
+        const fetched: Record<number, Mod> = {};
+        results.forEach((res) => {
+          if (res.status === 'fulfilled' && res.value && res.value.id) {
+            fetched[res.value.id] = res.value;
+          }
+        });
+        if (Object.keys(fetched).length > 0) {
+          setFavoriteModsCache((prev) => ({ ...prev, ...fetched }));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setFavoritesLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [favoritesOnly, favoriteIds, favoriteModsCache]);
+
+  const visibleMods = useMemo(() => {
+    if (!favoritesOnly) return queryResult.mods;
+    const map = new Map<number, Mod>();
+    for (const m of Object.values(favoriteModsCache)) {
+      if (favoriteIds.has(m.id)) map.set(m.id, m);
+    }
+    for (const m of queryResult.mods) {
+      if (favoriteIds.has(m.id)) map.set(m.id, m);
+    }
+    let list = Array.from(map.values());
+    const q = searchText.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (m) =>
+          m.name.toLowerCase().includes(q) ||
+          (m.teaser || '').toLowerCase().includes(q) ||
+          (m.owner?.name || '').toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [queryResult.mods, favoritesOnly, favoriteIds, favoriteModsCache, searchText]);
 
   return (
-    <div
-      className="flex-1 flex flex-col h-full overflow-hidden px-5 pt-4 pb-2 relative"
-      onDragOver={(e) => {
-        e.preventDefault();
-        setIsDragOver(true);
-      }}
-      onDragLeave={() => setIsDragOver(false)}
-      onDrop={handleDrop}
-    >
-      {/* Drag & drop overlay indicator */}
-      {isDragOver && (
-        <div className="absolute inset-4 z-50 bg-[var(--bg-surface)]/95 border-2 border-dashed border-[var(--accent-bright)] rounded-xl flex flex-col items-center justify-center pointer-events-none">
-          <Upload className="w-10 h-10 text-[var(--accent-bright)] mb-2.5" />
-          <p className="text-base font-semibold text-[var(--text-primary)]">
-            Drop mod archive (.zip, .7z, .rar) to queue install
-          </p>
-          <p className="text-xs text-[var(--text-secondary)] mt-1">
-            Archive will be staged and routed automatically into your SPT directory
-          </p>
+    <div className="flex-1 flex flex-col h-full overflow-hidden px-5 pt-4 pb-2 relative">
+      {/* Browse / Favorites Tab Switcher */}
+      <div className="flex items-center justify-between gap-3 mb-3 shrink-0">
+        <div
+          className="inline-flex items-center p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)]"
+          role="tablist"
+          aria-label="Browse view filter"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!favoritesOnly}
+            onClick={() => setFavoritesOnly(false)}
+            className={`h-7 px-3 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+              !favoritesOnly
+                ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-xs'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Compass className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+            <span>All Mods</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={favoritesOnly}
+            onClick={() => setFavoritesOnly(true)}
+            className={`h-7 px-3 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+              favoritesOnly
+                ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-xs'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Heart
+              className={`w-3.5 h-3.5 ${
+                favoritesOnly ? 'text-[var(--danger-bright)] fill-current' : 'text-[var(--text-muted)]'
+              }`}
+            />
+            <span>Favorites</span>
+            <span className="font-mono tabular-nums text-[11px] px-1.5 py-0.2 rounded bg-[var(--bg-input)] text-[var(--text-secondary)]">
+              {favoriteIds.size}
+            </span>
+          </button>
         </div>
-      )}
+
+        {favoritesOnly && favoriteIds.size > 0 && (
+          <span className="text-[11.5px] text-[var(--text-muted)]">
+            Showing {visibleMods.length} saved favorite{visibleMods.length === 1 ? '' : 's'}
+          </span>
+        )}
+      </div>
 
       {/* Filter Bar */}
       <BrowseFilterBar
@@ -382,7 +457,7 @@ export const BrowseModsTab: React.FC<BrowseModsTabProps> = ({
 
       {/* Catalog Mod Grid */}
       <div ref={catalogScrollRef} className="flex-1 overflow-y-auto pr-1">
-        {showRecommendedMods && (
+        {!favoritesOnly && showRecommendedMods && (
           <RecommendedModsSection
             installedMods={installedMods}
             categories={categories}
@@ -393,10 +468,12 @@ export const BrowseModsTab: React.FC<BrowseModsTabProps> = ({
           />
         )}
 
-        {loading && queryResult.mods.length === 0 ? (
+        {(loading && queryResult.mods.length === 0) || (favoritesOnly && favoritesLoading && visibleMods.length === 0) ? (
           <div className="h-64 flex flex-col items-center justify-center text-[var(--text-secondary)]">
             <div className="w-7 h-7 border-2 border-[var(--accent-bright)] border-t-transparent rounded-full animate-spin mb-3" />
-            <p className="text-sm font-medium text-[var(--text-primary)]">Loading mod catalog...</p>
+            <p className="text-sm font-medium text-[var(--text-primary)]">
+              {favoritesOnly ? 'Loading favorite mods...' : 'Loading mod catalog...'}
+            </p>
           </div>
         ) : visibleMods.length === 0 ? (
           <div className="h-64 flex flex-col items-center justify-center text-center text-[var(--text-secondary)]">
@@ -452,7 +529,7 @@ export const BrowseModsTab: React.FC<BrowseModsTabProps> = ({
         )}
 
         {/* Bottom Pagination Bar */}
-        {queryResult.mods.length > 0 && (queryResult.lastPage || 1) > 1 && (
+        {!favoritesOnly && queryResult.mods.length > 0 && (queryResult.lastPage || 1) > 1 && (
           <div className="flex items-center justify-between py-3 px-4 border border-[var(--border-subtle)] mb-5 bg-[var(--bg-surface)] rounded-xl">
             <span className="text-xs text-[var(--text-secondary)] font-mono tabular-nums">
               Page {queryResult.currentPage} of {queryResult.lastPage} · {queryResult.total.toLocaleString()} mods

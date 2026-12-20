@@ -1,5 +1,5 @@
 import React from 'react';
-import { X } from 'lucide-react';
+import { X, Undo2 } from 'lucide-react';
 import { ToastMessage } from '../types';
 
 interface ToastContainerProps {
@@ -43,9 +43,26 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({ toasts, onDismis
               </h4>
               <X className="w-3.5 h-3.5 text-[var(--text-muted)] opacity-0 group-hover:opacity-100 transition-opacity" />
             </div>
-            <p className="text-xs text-[var(--text-secondary)] mt-1 leading-snug whitespace-pre-line">
-              {toast.message}
-            </p>
+            <div className="flex items-end justify-between gap-3 mt-1">
+              <p className="text-xs text-[var(--text-secondary)] leading-snug whitespace-pre-line flex-1">
+                {toast.message}
+              </p>
+              {toast.action && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const fn = toast.action!.onClick;
+                    onDismiss(toast.id);
+                    fn();
+                  }}
+                  className="shrink-0 h-6 px-2.5 rounded-md bg-[var(--accent-soft)] hover:bg-[var(--accent)] border border-[var(--accent-border)] text-[var(--accent-bright)] hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <Undo2 className="w-3 h-3" />
+                  <span>{toast.action.label}</span>
+                </button>
+              )}
+            </div>
           </div>
         );
       })}

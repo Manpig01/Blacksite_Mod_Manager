@@ -13,6 +13,7 @@ import {
   Trash2,
   Download,
   Loader2,
+  Pin,
 } from 'lucide-react';
 import { InstalledMod } from '../../types';
 import { InstalledModThumbnail } from '../InstalledModThumbnail';
@@ -41,6 +42,7 @@ interface InstalledModRowCardProps {
   onDragEnd: () => void;
   onMoveStep: (modId: string, direction: 'up' | 'down') => void;
   onToggleMod: (modId: string) => void;
+  onTogglePin?: (modId: string) => void;
   onUpdateMod: (mod: InstalledMod) => void;
   onEditConfigs: (mod: InstalledMod) => void;
   onOpenTagModal: (mod: InstalledMod) => void;
@@ -128,6 +130,7 @@ export const InstalledModRowCard: React.FC<InstalledModRowCardProps> = React.mem
     onDragEnd,
     onMoveStep,
     onToggleMod,
+    onTogglePin,
     onUpdateMod,
     onEditConfigs,
     onOpenTagModal,
@@ -300,6 +303,16 @@ export const InstalledModRowCard: React.FC<InstalledModRowCardProps> = React.mem
                   <span>Missing dependency</span>
                 </span>
               )}
+
+              {mod.isPinned && (
+                <span
+                  className="text-[10.5px] font-medium text-[var(--info-bright)] bg-[var(--info-soft)] border border-[var(--border-subtle)] px-1.5 py-0.5 rounded inline-flex items-center gap-1 shrink-0"
+                  title="Pinned: skipped during auto-update checks and bulk actions"
+                >
+                  <Pin className="w-2.5 h-2.5 fill-current" />
+                  <span>Pinned</span>
+                </span>
+              )}
             </div>
 
             {/* Line 2: Quiet Inline Metadata & Custom Tags */}
@@ -435,6 +448,30 @@ export const InstalledModRowCard: React.FC<InstalledModRowCardProps> = React.mem
             >
               <Tag className="w-3.5 h-3.5" />
             </button>
+
+            {/* Pin / Lock Mod */}
+            {onTogglePin && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTogglePin(mod.id);
+                }}
+                className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
+                  mod.isPinned
+                    ? 'bg-[var(--info-soft)] text-[var(--info-bright)] hover:bg-[var(--bg-hover)]'
+                    : 'bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+                title={
+                  mod.isPinned
+                    ? 'Unpin mod (include in auto-updates and bulk actions)'
+                    : 'Pin mod (skip auto-updates and bulk actions)'
+                }
+                aria-label={mod.isPinned ? `Unpin ${mod.name}` : `Pin ${mod.name}`}
+                type="button"
+              >
+                <Pin className={`w-3.5 h-3.5 ${mod.isPinned ? 'fill-current' : ''}`} />
+              </button>
+            )}
 
             {/* Show in Folder (preserves dual-folder hybrid behavior) */}
             <button

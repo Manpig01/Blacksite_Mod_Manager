@@ -57,6 +57,9 @@ interface InstalledModsTabProps {
   activeSortField?: InstalledSortField;
   activeSortDirection?: 'asc' | 'desc';
   onSortChange?: (field: InstalledSortField, direction: 'asc' | 'desc') => void;
+  onOpenConfigBackup?: () => void;
+  onOpenImportModlist?: () => void;
+  onTogglePinMod?: (modId: string) => void;
 }
 
 const DEFAULT_DEP_STATUS: ModDependencyStatus = {
@@ -90,6 +93,9 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
   activeSortField,
   activeSortDirection,
   onSortChange,
+  onOpenConfigBackup,
+  onOpenImportModlist,
+  onTogglePinMod,
 }) => {
   const [searchText, setSearchText] = useState('');
   const [selectedKind, setSelectedKind] = useState<ModKind | 'All'>('All');
@@ -153,7 +159,7 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
     for (const m of installedMods) {
       if (m.isDisabled) disabled++;
       else active++;
-      if (m.hasUpdate) updates++;
+      if (m.hasUpdate && !m.isPinned) updates++;
       if (m.kind && kinds[m.kind] !== undefined) {
         kinds[m.kind]++;
       }
@@ -775,6 +781,7 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
       onDragEnd={handleCardDragEnd}
       onMoveStep={handleMoveStep}
       onToggleMod={onToggleMod}
+      onTogglePin={onTogglePinMod}
       onUpdateMod={onUpdateMod}
       onEditConfigs={onEditConfigs}
       onOpenTagModal={setTagModalMod}
@@ -811,10 +818,12 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
         onUninstallAll={onUninstallAll}
         onCheckUpdates={onCheckUpdates}
         onOpenBatchUpdate={() => {
-          setBatchUpdateMods(installedMods.filter((m) => m.hasUpdate));
+          setBatchUpdateMods(installedMods.filter((m) => m.hasUpdate && !m.isPinned));
           setIsBatchModalOpen(true);
         }}
         onOpenExportModal={() => setIsExportModalOpen(true)}
+        onOpenConfigBackup={onOpenConfigBackup}
+        onOpenImportModlist={onOpenImportModlist}
         clientModPath={clientModPath}
         serverModPath={serverModPath}
       />

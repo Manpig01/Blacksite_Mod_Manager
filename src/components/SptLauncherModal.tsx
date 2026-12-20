@@ -10,7 +10,10 @@ import {
   Search,
   AlertCircle,
   AlertTriangle,
+  Sliders,
+  FolderOpen,
 } from 'lucide-react';
+import { InstalledMod } from '../types';
 import { useSptProcessMonitor } from '../hooks/useSptProcessMonitor';
 import { ShowToastFn } from '../hooks/useToastQueue';
 import { HighlightText } from './HighlightText';
@@ -20,6 +23,9 @@ interface SptLauncherModalProps {
   onClose: () => void;
   sptDirectory: string;
   sptVersion: string;
+  installedMods?: InstalledMod[];
+  onEditModConfig?: (mod: InstalledMod) => void;
+  onOpenModFolder?: (mod: InstalledMod) => void;
   onShowToast: ShowToastFn;
   onServerStatusChange?: (running: boolean) => void;
 }
@@ -31,6 +37,9 @@ export const SptLauncherModal: React.FC<SptLauncherModalProps> = ({
   onClose,
   sptDirectory,
   sptVersion,
+  installedMods = [],
+  onEditModConfig,
+  onOpenModFolder,
   onShowToast,
   onServerStatusChange,
 }) => {
@@ -60,14 +69,72 @@ export const SptLauncherModal: React.FC<SptLauncherModalProps> = ({
     return { isError, isWarn, isReady, isHighlight };
   };
 
-  const { errorCount, warnCount, filteredLogs } = useMemo(() => {
+  // Precompute searchable tokens per installed mod (min length 3 to avoid noise)
+  const modMatchers = useMemo(() => {
+    const extractFolderName = (p?: string) => {
+      if (!p) return '';
+      const seg = p.replace(/\\/g, '/').split('/').filter(Boolean).pop() || '';
+      return seg.replace(/\.dll$/i, '').trim();
+    };
+    return installedMods.map((mod) => {
+      const rawTokens = [
+        mod.name,
+        extractFolderName(mod.serverPath),
+        extractFolderName(mod.clientPath),
+        mod.inferredGuid || '',
+        mod.id,
+      ];
+      const tokens = Array.from(
+        new Set(
+          rawTokens
+            .map((t) => t.trim())
+            .filter((t) => t.length >= 3 && !/^\d+$/.test(t))
+        )
+      ).sort((a, b) => b.length - a.length);
+      return {
+        mod,
+        tokens,
+        lowerTokens: tokens.map((t) => t.toLowerCase()),
+      };
+    });
+  }, [installedMods]);
+
+  const { errorCount, warnCount, filteredLogs, flaggedMods, lineModMatches } = useMemo(() => {
     let errors = 0;
     let warns = 0;
+    const flaggedMap = new Map<string, { mod: InstalledMod; count: number; hasError: boolean; sampleToken: string }>();
+    const matchesByLine = new Map<string, string>();
     const q = logSearch.trim().toLowerCase();
+
     const filtered = logs.filter((log) => {
       const { isError, isWarn } = classifyLog(log);
       if (isError) errors++;
       else if (isWarn) warns++;
+
+      if ((isError || isWarn) && modMatchers.length > 0) {
+        const lowerLine = log.text.toLowerCase();
+        for (const matcher of modMatchers) {
+          const hitIdx = matcher.lowerTokens.findIndex((tok) => lowerLine.includes(tok));
+          if (hitIdx !== -1) {
+            const token = matcher.tokens[hitIdx];
+            if (!matchesByLine.has(log.id)) {
+              matchesByLine.set(log.id, token);
+            }
+            const existing = flaggedMap.get(matcher.mod.id);
+            if (existing) {
+              existing.count += 1;
+              if (isError) existing.hasError = true;
+            } else {
+              flaggedMap.set(matcher.mod.id, {
+                mod: matcher.mod,
+                count: 1,
+                hasError: isError,
+                sampleToken: token,
+              });
+            }
+          }
+        }
+      }
 
       if (levelFilter === 'errors' && !isError) return false;
       if (levelFilter === 'issues' && !isError && !isWarn) return false;
@@ -76,8 +143,20 @@ export const SptLauncherModal: React.FC<SptLauncherModalProps> = ({
       }
       return true;
     });
-    return { errorCount: errors, warnCount: warns, filteredLogs: filtered };
-  }, [logs, logSearch, levelFilter]);
+
+    const flaggedList = Array.from(flaggedMap.values()).sort((a, b) => {
+      if (a.hasError !== b.hasError) return a.hasError ? -1 : 1;
+      return b.count - a.count;
+    });
+
+    return {
+      errorCount: errors,
+      warnCount: warns,
+      filteredLogs: filtered,
+      flaggedMods: flaggedList,
+      lineModMatches: matchesByLine,
+    };
+  }, [logs, logSearch, levelFilter, modMatchers]);
 
   useEffect(() => {
     if (autoScroll && consoleEndRef.current) {
@@ -304,6 +383,60 @@ export const SptLauncherModal: React.FC<SptLauncherModalProps> = ({
           </div>
         </div>
 
+        {/* Flagged Installed Mods Strip */}
+        {flaggedMods.length > 0 && (
+          <div className="px-4 py-2 bg-[var(--danger-soft)]/50 border-b border-[var(--danger-border)] flex items-center gap-2 flex-wrap text-[11.5px]">
+            <span className="font-semibold text-[var(--danger-bright)] flex items-center gap-1 shrink-0">
+              <AlertCircle className="w-3.5 h-3.5" />
+              <span>Flagged Mods ({flaggedMods.length}):</span>
+            </span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {flaggedMods.slice(0, 6).map(({ mod, count, hasError, sampleToken }) => (
+                <div
+                  key={mod.id}
+                  className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-2 py-0.5 text-[11px]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLogSearch(sampleToken);
+                      setLevelFilter('issues');
+                    }}
+                    className={`font-medium hover:underline cursor-pointer ${
+                      hasError ? 'text-[var(--danger-bright)]' : 'text-[var(--warn-bright)]'
+                    }`}
+                    title={`Filter logs for "${sampleToken}"`}
+                  >
+                    {mod.name} ({count})
+                  </button>
+                  {onEditModConfig && mod.configFiles && mod.configFiles.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onEditModConfig(mod)}
+                      className="text-[var(--text-muted)] hover:text-[var(--accent-bright)] cursor-pointer p-0.5"
+                      title={`Edit config for ${mod.name}`}
+                      aria-label={`Edit config for ${mod.name}`}
+                    >
+                      <Sliders className="w-3 h-3" />
+                    </button>
+                  )}
+                  {onOpenModFolder && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenModFolder(mod)}
+                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer p-0.5"
+                      title={`Open folder for ${mod.name}`}
+                      aria-label={`Open folder for ${mod.name}`}
+                    >
+                      <FolderOpen className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Terminal Live Stream View */}
         <div className="flex-1 bg-[#080A0D] p-4 font-mono text-xs overflow-y-auto space-y-1 select-text">
           {logs.length === 0 ? (
@@ -329,12 +462,18 @@ export const SptLauncherModal: React.FC<SptLauncherModalProps> = ({
           ) : (
             filteredLogs.map((log) => {
               const { isReady, isError, isWarn, isHighlight } = classifyLog(log);
+              const matchedToken = lineModMatches.get(log.id);
+              const highlightToken = logSearch.trim() ? logSearch : matchedToken || '';
 
               return (
                 <div
                   key={log.id}
-                  className={`leading-relaxed break-all ${
-                    isReady
+                  className={`leading-relaxed break-all rounded px-1 -mx-1 ${
+                    matchedToken && isError
+                      ? 'bg-[#EF4444]/10 text-[#FCA5A5]'
+                      : matchedToken && isWarn
+                      ? 'bg-[#F59E0B]/10 text-[#FCD34D]'
+                      : isReady
                       ? 'text-[#22C55E] font-medium'
                       : isError
                       ? 'text-[#EF4444]'
@@ -347,7 +486,7 @@ export const SptLauncherModal: React.FC<SptLauncherModalProps> = ({
                 >
                   <span className="text-[#6B7480] select-none mr-2">[{log.timestamp}]</span>
                   <span>
-                    <HighlightText text={log.text} query={logSearch} />
+                    <HighlightText text={log.text} query={highlightToken} />
                   </span>
                 </div>
               );

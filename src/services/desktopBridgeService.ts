@@ -208,9 +208,8 @@ function createTauriBridge(): DesktopBridgeAPI {
 }
 
 /**
- * Strongly-typed unified wrapper for accessing the native Desktop IPC Bridge.
- * Automatically detects Tauri v2 (Rust backend) or Electron (Node backend),
- * and safely returns null when running inside a standard web browser.
+ * Strongly-typed wrapper for accessing the native Rust / Tauri v2 IPC Bridge.
+ * Safely returns null when running inside a standard web browser preview.
  */
 export function getDesktopBridge(): DesktopBridgeAPI | null {
   if (typeof window === 'undefined') {
@@ -222,18 +221,14 @@ export function getDesktopBridge(): DesktopBridgeAPI | null {
     }
     return cachedTauriBridge;
   }
-  if (window.desktopBridge) {
-    return window.desktopBridge;
-  }
   return null;
 }
 
 /**
- * Returns true when running inside either the Tauri (Rust) or Electron desktop environment.
+ * Returns true when running inside the native Rust / Tauri v2 desktop shell.
  */
 export function isDesktopEnvironment(): boolean {
-  const bridge = getDesktopBridge();
-  return Boolean(bridge?.isTauri || bridge?.isElectron);
+  return Boolean(getDesktopBridge()?.isTauri);
 }
 
 /**

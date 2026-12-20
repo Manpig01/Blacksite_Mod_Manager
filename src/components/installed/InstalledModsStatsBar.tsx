@@ -10,6 +10,8 @@ import {
   Download,
   AlertCircle,
   MoreHorizontal,
+  ArchiveRestore,
+  FileUp,
 } from 'lucide-react';
 
 interface InstalledModsStatsBarProps {
@@ -30,6 +32,8 @@ interface InstalledModsStatsBarProps {
   onCheckUpdates: () => void;
   onOpenBatchUpdate: () => void;
   onOpenExportModal: () => void;
+  onOpenConfigBackup?: () => void;
+  onOpenImportModlist?: () => void;
   clientModPath?: string;
   serverModPath?: string;
 }
@@ -53,6 +57,8 @@ export const InstalledModsStatsBar: React.FC<InstalledModsStatsBarProps> = React
     onCheckUpdates,
     onOpenBatchUpdate,
     onOpenExportModal,
+    onOpenConfigBackup,
+    onOpenImportModlist,
     clientModPath = 'BepInEx/plugins',
     serverModPath = 'SPT/user/mods',
   }) => {
@@ -142,6 +148,18 @@ export const InstalledModsStatsBar: React.FC<InstalledModsStatsBarProps> = React
             <RefreshCw className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
             <span>Check Updates</span>
           </button>
+
+          {onOpenConfigBackup && (
+            <button
+              onClick={onOpenConfigBackup}
+              className="h-8 px-3 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Backup or restore mod configuration snapshots"
+              type="button"
+            >
+              <ArchiveRestore className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+              <span>Backup</span>
+            </button>
+          )}
 
           <button
             onClick={onToggleMultiSelect}
@@ -238,6 +256,19 @@ export const InstalledModsStatsBar: React.FC<InstalledModsStatsBarProps> = React
                   <Download className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
                   <span>{selectedCount > 0 ? `Export Selected (${selectedCount})` : 'Export Mod List'}</span>
                 </button>
+                {onOpenImportModlist && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenImportModlist();
+                    }}
+                    className="w-full px-3 py-2 text-left hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <FileUp className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+                    <span>Import Modlist JSON</span>
+                  </button>
+                )}
 
                 <div className="my-1 border-t border-[var(--border-subtle)]" />
 

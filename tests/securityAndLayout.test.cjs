@@ -687,31 +687,24 @@ test('Safe HTML description sanitizer strips scripts, iframes, event handlers, a
   assert.equal(isSafeHttpUrl('data:text/html,<script>alert(1)</script>'), null);
 });
 
-test('Version metadata, preload IPC contract, and GitHub workflows stay aligned at v2.1.1', () => {
+test('Version metadata stays aligned at v2.1.1 and legacy Electron runtime is retired', () => {
   const root = path.join(__dirname, '..');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  const preloadSrc = fs.readFileSync(path.join(root, 'electron', 'preload.cjs'), 'utf8');
-  const buildYml = fs.readFileSync(path.join(root, '.github', 'workflows', 'build.yml'), 'utf8');
-  const releaseYml = fs.readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf8');
 
   assert.equal(pkg.version, '2.1.1');
   assert.ok(indexHtml.includes(`<title>Blacksite Mod Manager - v${pkg.version}</title>`));
   assert.ok(indexHtml.includes(`content="Blacksite Mod Manager - v${pkg.version}"`));
 
-  // Preload forwards options on inspectSptDirectory and exposes cancelInstall
-  assert.ok(preloadSrc.includes('inspectSptDirectory: (targetPath, options)'));
-  assert.ok(preloadSrc.includes('cancelInstall: (queueId)'));
-
-  // CI build.yml must not race release.yml on v* tags and must run npm test
-  assert.equal(buildYml.includes("tags:\n      - 'v*'"), false, 'build.yml must not trigger on v* tags');
-  assert.ok(buildYml.includes('npm test'));
-
-  // Release workflow must use dynamic package version, run npm test, and pass --publish never
-  assert.ok(releaseYml.includes('npm test'));
-  assert.ok(releaseYml.includes('--publish never'));
-  assert.ok(releaseYml.includes(`default: 'v${pkg.version}'`));
-  assert.equal(releaseYml.includes('Remove-Item package-lock.json'), false, 'release.yml must not delete package-lock.json');
+  // Legacy Electron runtime, dependencies, scripts, builder config, and workflows are retired
+  assert.equal(pkg.main, undefined, 'package.json must not declare Electron main entry');
+  assert.equal(pkg.build, undefined, 'package.json must not contain electron-builder config');
+  assert.equal(pkg.devDependencies?.electron, undefined, 'electron devDependency must be removed');
+  assert.equal(pkg.devDependencies?.['electron-builder'], undefined, 'electron-builder devDependency must be removed');
+  assert.equal(fs.existsSync(path.join(root, 'electron', 'main.cjs')), false, 'electron/main.cjs must be removed');
+  assert.equal(fs.existsSync(path.join(root, 'electron', 'preload.cjs')), false, 'electron/preload.cjs must be removed');
+  assert.equal(fs.existsSync(path.join(root, '.github', 'workflows', 'build.yml')), false, 'legacy build.yml must be removed');
+  assert.equal(fs.existsSync(path.join(root, '.github', 'workflows', 'release.yml')), false, 'legacy release.yml must be removed');
 });
 
 test('Tauri v2 Rust backend maintains version sync, full IPC command parity, and security invariants', () => {

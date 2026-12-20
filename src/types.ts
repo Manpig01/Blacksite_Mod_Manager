@@ -120,6 +120,7 @@ export interface InstalledMod {
   };
   inferredGuid?: string;
   isPatcher?: boolean;
+  isPinned?: boolean;
 }
 
 export interface ModTag {
@@ -190,10 +191,16 @@ export interface SettingsState {
   isSpt4xLayout: boolean;
   activeProfileId: string;
   autoCheckUpdates: boolean;
+  autoCheckAppUpdates?: boolean;
   downloadStallTimeoutSeconds: number;
   theme: 'dark' | 'light';
   showRecommendedMods?: boolean;
   extractionPerformanceMode?: ExtractionPerformanceMode;
+}
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
 }
 
 export interface ToastMessage {
@@ -201,6 +208,7 @@ export interface ToastMessage {
   title: string;
   message: string;
   type: 'success' | 'info' | 'warning' | 'error';
+  action?: ToastAction;
 }
 
 export type CatalogSortOption =

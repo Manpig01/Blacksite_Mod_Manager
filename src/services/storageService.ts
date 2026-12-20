@@ -23,6 +23,7 @@ const DEFAULT_SETTINGS: SettingsState = {
   isSpt4xLayout: true,
   activeProfileId: 'prof-default',
   autoCheckUpdates: true,
+  autoCheckAppUpdates: true,
   downloadStallTimeoutSeconds: 60,
   theme: 'dark',
   showRecommendedMods: true,

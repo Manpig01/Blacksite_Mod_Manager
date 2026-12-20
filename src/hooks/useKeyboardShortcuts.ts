@@ -1,36 +1,30 @@
 import { useEffect } from 'react';
+import { NavTabId } from '../components/Sidebar';
 
-export type ActiveTabKey =
-  | 'browse'
-  | 'addons'
-  | 'installed'
-  | 'profiles'
-  | 'conflicts'
-  | 'settings';
-
-const TAB_HOTKEY_MAP: Record<string, ActiveTabKey> = {
+const TAB_HOTKEY_MAP: Record<string, NavTabId> = {
   '1': 'browse',
   '2': 'addons',
   '3': 'installed',
-  '4': 'profiles',
-  '5': 'conflicts',
-  '6': 'settings',
+  '4': 'settings',
 };
 
 interface UseKeyboardShortcutsOptions {
-  onSelectTab: (tab: ActiveTabKey) => void;
+  onSelectTab: (tab: NavTabId) => void;
   onDismissModal?: () => boolean;
+  onOpenShortcutsModal?: () => void;
 }
 
 /**
  * Global power-user keyboard shortcuts for Blacksite Mod Manager:
- * - Ctrl/Cmd + K or '/' (outside inputs): Focus active view's search input ([data-global-search="true"])
- * - Alt + 1..6: Switch directly between primary workspace tabs
+ * - '?' (outside inputs): Open Keyboard Shortcuts cheat sheet
+ * - '/' (outside inputs): Focus active view's search input ([data-global-search="true"])
+ * - Alt + 1..4: Switch between Browse, Addons, Installed, and Settings
  * - Escape: Dismiss active modal/drawer or blur focused input
  */
 export function useKeyboardShortcuts({
   onSelectTab,
   onDismissModal,
+  onOpenShortcutsModal,
 }: UseKeyboardShortcutsOptions): void {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -42,7 +36,6 @@ export function useKeyboardShortcuts({
         tagName === 'SELECT' ||
         Boolean(target?.isContentEditable);
 
-      // 1. Escape: dismiss open modal first, or blur active input
       if (e.key === 'Escape') {
         if (onDismissModal && onDismissModal()) {
           e.preventDefault();
@@ -54,23 +47,28 @@ export function useKeyboardShortcuts({
         }
       }
 
-      // 2. Ctrl/Cmd + K or '/' (outside editable inputs): focus active search input
-      const isCtrlK = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k';
-      const isSlash = !isEditable && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/';
-
-      if (isCtrlK || isSlash) {
-        const searchInput = document.querySelector<HTMLInputElement>(
-          'input[data-global-search="true"]'
-        );
-        if (searchInput) {
-          e.preventDefault();
-          searchInput.focus();
-          searchInput.select();
+      if (!isEditable && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === '?') {
+          if (onOpenShortcutsModal) {
+            e.preventDefault();
+            onOpenShortcutsModal();
+          }
+          return;
         }
-        return;
+
+        if (e.key === '/') {
+          const searchInput = document.querySelector<HTMLInputElement>(
+            'input[data-global-search="true"]'
+          );
+          if (searchInput) {
+            e.preventDefault();
+            searchInput.focus();
+            searchInput.select();
+          }
+          return;
+        }
       }
 
-      // 3. Alt + 1..6: switch workspace tabs
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         const targetTab = TAB_HOTKEY_MAP[e.key];
         if (targetTab) {
@@ -82,5 +80,5 @@ export function useKeyboardShortcuts({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onSelectTab, onDismissModal]);
+  }, [onSelectTab, onDismissModal, onOpenShortcutsModal]);
 }

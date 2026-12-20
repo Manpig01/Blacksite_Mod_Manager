@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { Upload } from 'lucide-react';
 import { CustomTitleBar } from './components/CustomTitleBar';
 import { Sidebar, NavTabId } from './components/Sidebar';
 import { Header } from './components/Header';
@@ -14,8 +15,11 @@ import { AddonDependencyPromptModal } from './components/AddonDependencyPromptMo
 import { SptLauncherModal } from './components/SptLauncherModal';
 import { WindowsDownloadModal } from './components/WindowsDownloadModal';
 import { ExportModsModal } from './components/ExportModsModal';
+import { ConfigBackupModal } from './components/ConfigBackupModal';
+import { ImportModlistModal } from './components/ImportModlistModal';
 import { ManualExtractModal } from './components/ManualExtractModal';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
+import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { TacticalConfirmModal } from './components/TacticalConfirmModal';
 import { ToastContainer } from './components/ToastContainer';
 import { APP_VERSION, APP_VERSION_TAG, APP_FULL_TITLE } from './constants/appVersion';
@@ -34,10 +38,13 @@ import { storageService } from './services/storageService';
 import { apiService } from './services/apiService';
 import { errorLogService } from './services/errorLogService';
 import { getDesktopBridge } from './services/desktopBridgeService';
+import { ConfigBackupEntry } from './services/configBackupService';
+import { checkForAppUpdate } from './services/appUpdateService';
 import { useToastQueue } from './hooks/useToastQueue';
 import { useConfirmDialog } from './hooks/useConfirmDialog';
 import { useDiskScanner } from './hooks/useDiskScanner';
 import { useInstallQueue } from './hooks/useInstallQueue';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 
 export const App: React.FC = () => {
   // Core Persistent State
@@ -131,7 +138,7 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTabId>('browse');
 
   const updatesAvailableCount = useMemo(
-    () => installedMods.filter((m) => m.hasUpdate).length,
+    () => installedMods.filter((m) => m.hasUpdate && !m.isPinned).length,
     [installedMods]
   );
 
@@ -142,10 +149,16 @@ export const App: React.FC = () => {
   const [isSptServerRunning, setIsSptServerRunning] = useState(false);
   const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
   const [isExportModsModalOpen, setIsExportModsModalOpen] = useState(false);
+  const [isConfigBackupModalOpen, setIsConfigBackupModalOpen] = useState(false);
+  const [isImportModlistModalOpen, setIsImportModlistModalOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
   const [isManualPathModalOpen, setIsManualPathModalOpen] = useState(false);
   const [manualPathInput, setManualPathInput] = useState('');
+  const [isGlobalDragOver, setIsGlobalDragOver] = useState(false);
+  const dragDepthRef = useRef(0);
   const startupUpdateCheckedRef = useRef(false);
+  const startupAppUpdateCheckedRef = useRef(false);
 
   const handleUpdateSettings = useCallback((partial: Partial<SettingsState>) => {
     setSettings((prev) => {
@@ -237,6 +250,17 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', handleGlobalKey);
   }, []);
 
+  // Global keyboard shortcuts (Alt+1..4, '/', '?', Esc)
+  useKeyboardShortcuts({
+    onSelectTab: setActiveTab,
+    onOpenShortcutsModal: () => setIsShortcutsModalOpen((prev) => !prev),
+    onDismissModal: () => {
+      if (isShortcutsModalOpen) { setIsShortcutsModalOpen(false); return true; }
+      if (isCommandPaletteOpen) { setIsCommandPaletteOpen(false); return true; }
+      return false;
+    },
+  });
+
   // Mod Management Actions
   const handleToggleMod = async (modId: string) => {
     const mod = installedMods.find((m) => m.id === modId);
@@ -276,9 +300,46 @@ export const App: React.FC = () => {
     showToast(
       newState ? 'Mod Disabled' : 'Mod Enabled',
       `${mod.name} is now ${newState ? 'disabled (.disabled)' : 'active'}.`,
-      'info'
+      'info',
+      {
+        label: 'Undo',
+        onClick: () => {
+          handleToggleMod(modId);
+        },
+      }
     );
   };
+
+  const handleTogglePinMod = useCallback(
+    (modId: string) => {
+      const target = installedMods.find((m) => m.id === modId);
+      if (!target) return;
+      const nextPinned = !target.isPinned;
+      setInstalledMods((prev) => {
+        const updated = prev.map((m) => (m.id === modId ? { ...m, isPinned: nextPinned } : m));
+        storageService.saveInstalledModsDebounced(updated);
+        return updated;
+      });
+      showToast(
+        nextPinned ? 'Mod Pinned' : 'Mod Unpinned',
+        nextPinned
+          ? `${target.name} will be skipped in auto-updates and bulk actions.`
+          : `${target.name} is included in updates and bulk actions again.`,
+        'info',
+        {
+          label: 'Undo',
+          onClick: () => {
+            setInstalledMods((prev) => {
+              const reverted = prev.map((m) => (m.id === modId ? { ...m, isPinned: !nextPinned } : m));
+              storageService.saveInstalledModsDebounced(reverted);
+              return reverted;
+            });
+          },
+        }
+      );
+    },
+    [installedMods, showToast]
+  );
 
   const handleUninstallMod = async (modId: string) => {
     const mod = installedMods.find((m) => m.id === modId);
@@ -371,12 +432,14 @@ export const App: React.FC = () => {
   };
 
   const handleEnableAll = async () => {
+    const previousSnapshot = installedMods;
     const bridge = getDesktopBridge();
     const updatedPathMap = new Map<string, { serverPath?: string; clientPath?: string; clientPaths?: string[] }>();
+    const skippedPinnedCount = installedMods.filter((m) => m.isDisabled && m.isPinned).length;
 
     if (bridge?.toggleDisableMod) {
       for (const m of installedMods) {
-        if (m.isDisabled) {
+        if (m.isDisabled && !m.isPinned) {
           try {
             const res = await bridge.toggleDisableMod({
               sptDirectory: settings.sptDirectory,
@@ -398,6 +461,7 @@ export const App: React.FC = () => {
     }
     setInstalledMods((prev) => {
       const next = prev.map((m) => {
+        if (m.isPinned) return m;
         const resPath = updatedPathMap.get(m.id);
         return {
           ...m,
@@ -410,16 +474,31 @@ export const App: React.FC = () => {
       storageService.saveInstalledMods(next);
       return next;
     });
-    showToast('All Mods Enabled', 'Removed .disabled suffix from all installed mods.', 'success');
+    showToast(
+      'Mods Enabled',
+      skippedPinnedCount > 0
+        ? `Enabled all unpinned mods (${skippedPinnedCount} pinned skipped).`
+        : 'Removed .disabled suffix from all installed mods.',
+      'success',
+      {
+        label: 'Undo',
+        onClick: () => {
+          setInstalledMods(previousSnapshot);
+          storageService.saveInstalledMods(previousSnapshot);
+        },
+      }
+    );
   };
 
   const handleDisableAll = async () => {
+    const previousSnapshot = installedMods;
     const bridge = getDesktopBridge();
     const updatedPathMap = new Map<string, { serverPath?: string; clientPath?: string; clientPaths?: string[] }>();
+    const skippedPinnedCount = installedMods.filter((m) => !m.isDisabled && m.isPinned).length;
 
     if (bridge?.toggleDisableMod) {
       for (const m of installedMods) {
-        if (!m.isDisabled) {
+        if (!m.isDisabled && !m.isPinned) {
           try {
             const res = await bridge.toggleDisableMod({
               sptDirectory: settings.sptDirectory,
@@ -441,6 +520,7 @@ export const App: React.FC = () => {
     }
     setInstalledMods((prev) => {
       const next = prev.map((m) => {
+        if (m.isPinned) return m;
         const resPath = updatedPathMap.get(m.id);
         return {
           ...m,
@@ -459,28 +539,51 @@ export const App: React.FC = () => {
       storageService.saveInstalledMods(next);
       return next;
     });
-    showToast('All Mods Disabled', 'Renamed all installed mod folders with .disabled suffix.', 'warning');
+    showToast(
+      'Mods Disabled',
+      skippedPinnedCount > 0
+        ? `Disabled all unpinned mods (${skippedPinnedCount} pinned skipped).`
+        : 'Renamed all installed mod folders with .disabled suffix.',
+      'warning',
+      {
+        label: 'Undo',
+        onClick: () => {
+          setInstalledMods(previousSnapshot);
+          storageService.saveInstalledMods(previousSnapshot);
+        },
+      }
+    );
   };
 
   const handleUninstallAll = async () => {
-    if (installedMods.length === 0) return;
+    const removable = installedMods.filter((m) => !m.isPinned);
+    const pinnedCount = installedMods.length - removable.length;
+    if (removable.length === 0) {
+      if (pinnedCount > 0) {
+        showToast('All Mods Pinned', 'Unpin mods before running Uninstall All.', 'info');
+      }
+      return;
+    }
     const confirmed = await requestConfirm({
       title: 'Uninstall All Mods',
-      message: `Permanently delete ALL ${installedMods.length} installed mods from your SPT directory (${settings.sptDirectory})? This action cannot be undone.`,
-      confirmLabel: 'Uninstall All Mods',
+      message:
+        pinnedCount > 0
+          ? `Permanently delete ${removable.length} unpinned mod${removable.length > 1 ? 's' : ''} from your SPT directory (${pinnedCount} pinned mod${pinnedCount > 1 ? 's' : ''} will be kept)?`
+          : `Permanently delete ALL ${removable.length} installed mods from your SPT directory (${settings.sptDirectory})? This action cannot be undone.`,
+      confirmLabel: 'Uninstall Mods',
       severity: 'danger',
     });
 
     if (confirmed) {
       const bridge = getDesktopBridge();
-      if (bridge?.uninstallAllMods && settings.sptDirectory) {
+      if (pinnedCount === 0 && bridge?.uninstallAllMods && settings.sptDirectory) {
         try {
           await bridge.uninstallAllMods({ sptDirectory: settings.sptDirectory });
         } catch (err) {
           console.error('Failed deep uninstallAllMods:', err);
         }
       } else if (bridge?.uninstallMod) {
-        for (const m of installedMods) {
+        for (const m of removable) {
           await bridge
             .uninstallMod({
               sptDirectory: settings.sptDirectory,
@@ -492,9 +595,18 @@ export const App: React.FC = () => {
             .catch(() => {});
         }
       }
-      setInstalledMods([]);
-      storageService.saveInstalledMods([]);
-      showToast('All Mods Uninstalled', 'Removed all community mods from SPT directory.', 'warning');
+      setInstalledMods((prev) => {
+        const next = prev.filter((m) => m.isPinned);
+        storageService.saveInstalledMods(next);
+        return next;
+      });
+      showToast(
+        'Mods Uninstalled',
+        pinnedCount > 0
+          ? `Removed ${removable.length} mods (${pinnedCount} pinned kept).`
+          : 'Removed all community mods from SPT directory.',
+        'warning'
+      );
     }
   };
 
@@ -587,6 +699,36 @@ export const App: React.FC = () => {
     return () => clearTimeout(timer);
   }, [settings.autoCheckUpdates, installedMods.length, handleCheckUpdates]);
 
+  // Silent auto-check for Blacksite app updates against GitHub Releases once on startup
+  useEffect(() => {
+    if (startupAppUpdateCheckedRef.current) return;
+    if (settings.autoCheckAppUpdates === false) return;
+
+    const timer = setTimeout(() => {
+      if (startupAppUpdateCheckedRef.current) return;
+      startupAppUpdateCheckedRef.current = true;
+      checkForAppUpdate()
+        .then((res) => {
+          if (res.hasUpdate) {
+            showToast(
+              'App Update Available',
+              `Blacksite v${res.latestVersion} is available (current: v${APP_VERSION}).`,
+              'info',
+              {
+                label: 'View',
+                onClick: () => setIsDownloadModalOpen(true),
+              }
+            );
+          }
+        })
+        .catch(() => {
+          // Silent failure on startup
+        });
+    }, 3200);
+
+    return () => clearTimeout(timer);
+  }, [settings.autoCheckAppUpdates, showToast]);
+
   // One-click search & install for missing dependencies in Installed Mods
   const handleInstallMissingDependency = useCallback(
     async (dependencyId: string) => {
@@ -654,10 +796,21 @@ export const App: React.FC = () => {
     [settings.sptVersion, handleInstallMod, showToast]
   );
 
-  const handleReorderMods = useCallback((reorderedMods: InstalledMod[]) => {
-    setInstalledMods(reorderedMods);
-    storageService.saveInstalledModsDebounced(reorderedMods);
-  }, []);
+  const handleReorderMods = useCallback(
+    (reorderedMods: InstalledMod[]) => {
+      const previousSnapshot = installedMods;
+      setInstalledMods(reorderedMods);
+      storageService.saveInstalledModsDebounced(reorderedMods);
+      showToast('Load Order Updated', 'Saved new mod load order.', 'info', {
+        label: 'Undo',
+        onClick: () => {
+          setInstalledMods(previousSnapshot);
+          storageService.saveInstalledModsDebounced(previousSnapshot);
+        },
+      });
+    },
+    [installedMods, showToast]
+  );
 
   const handleUpdateModTags = useCallback((modId: string, tags: ModTag[]) => {
     setInstalledMods((prev) => {
@@ -668,7 +821,13 @@ export const App: React.FC = () => {
   }, []);
 
   const handleBulkEnableMods = async (modIds: string[]) => {
-    const idSet = new Set(modIds);
+    const allowedIds = installedMods.filter((m) => modIds.includes(m.id) && !m.isPinned).map((m) => m.id);
+    const skippedPinned = modIds.length - allowedIds.length;
+    if (allowedIds.length === 0) {
+      showToast('Skipped Pinned Mods', 'Selected mods are pinned and were not changed.', 'info');
+      return;
+    }
+    const idSet = new Set(allowedIds);
     const bridge = getDesktopBridge();
     const updatedPathMap = new Map<string, { serverPath?: string; clientPath?: string; clientPaths?: string[] }>();
 
@@ -708,11 +867,23 @@ export const App: React.FC = () => {
       storageService.saveInstalledModsDebounced(updated);
       return updated;
     });
-    showToast('Bulk Enable', `Enabled ${modIds.length} selected mod${modIds.length > 1 ? 's' : ''}.`, 'success');
+    showToast(
+      'Bulk Enable',
+      skippedPinned > 0
+        ? `Enabled ${allowedIds.length} mod${allowedIds.length > 1 ? 's' : ''} (${skippedPinned} pinned skipped).`
+        : `Enabled ${allowedIds.length} selected mod${allowedIds.length > 1 ? 's' : ''}.`,
+      'success'
+    );
   };
 
   const handleBulkDisableMods = async (modIds: string[]) => {
-    const idSet = new Set(modIds);
+    const allowedIds = installedMods.filter((m) => modIds.includes(m.id) && !m.isPinned).map((m) => m.id);
+    const skippedPinned = modIds.length - allowedIds.length;
+    if (allowedIds.length === 0) {
+      showToast('Skipped Pinned Mods', 'Selected mods are pinned and were not changed.', 'info');
+      return;
+    }
+    const idSet = new Set(allowedIds);
     const bridge = getDesktopBridge();
     const updatedPathMap = new Map<string, { serverPath?: string; clientPath?: string; clientPaths?: string[] }>();
 
@@ -752,22 +923,34 @@ export const App: React.FC = () => {
       storageService.saveInstalledModsDebounced(updated);
       return updated;
     });
-    showToast('Bulk Disable', `Disabled ${modIds.length} selected mod${modIds.length > 1 ? 's' : ''}.`, 'warning');
+    showToast(
+      'Bulk Disable',
+      skippedPinned > 0
+        ? `Disabled ${allowedIds.length} mod${allowedIds.length > 1 ? 's' : ''} (${skippedPinned} pinned skipped).`
+        : `Disabled ${allowedIds.length} selected mod${allowedIds.length > 1 ? 's' : ''}.`,
+      'warning'
+    );
   };
 
   const handleBulkUninstallMods = async (modIds: string[]) => {
-    if (modIds.length === 0) return;
+    const allowedIds = installedMods.filter((m) => modIds.includes(m.id) && !m.isPinned).map((m) => m.id);
+    const skippedPinned = modIds.length - allowedIds.length;
+    if (allowedIds.length === 0) {
+      showToast('Skipped Pinned Mods', 'Unpin selected mods before uninstalling them.', 'info');
+      return;
+    }
     const confirmed = await requestConfirm({
       title: 'Bulk Uninstall Mods',
-      message: `Permanently uninstall ${modIds.length} selected mod${
-        modIds.length > 1 ? 's' : ''
-      } and delete their files from your SPT directory?`,
-      confirmLabel: `Uninstall (${modIds.length})`,
+      message:
+        skippedPinned > 0
+          ? `Permanently uninstall ${allowedIds.length} unpinned mod${allowedIds.length > 1 ? 's' : ''} (${skippedPinned} pinned skipped)?`
+          : `Permanently uninstall ${allowedIds.length} selected mod${allowedIds.length > 1 ? 's' : ''} and delete their files from your SPT directory?`,
+      confirmLabel: `Uninstall (${allowedIds.length})`,
       severity: 'danger',
     });
 
     if (confirmed) {
-      const idSet = new Set(modIds);
+      const idSet = new Set(allowedIds);
       const bridge = getDesktopBridge();
       if (bridge?.uninstallMod) {
         const toDelete = installedMods.filter((m) => idSet.has(m.id));
@@ -790,7 +973,9 @@ export const App: React.FC = () => {
       });
       showToast(
         'Bulk Uninstall',
-        `Removed ${modIds.length} selected mod${modIds.length > 1 ? 's' : ''} from SPT directory.`,
+        skippedPinned > 0
+          ? `Removed ${allowedIds.length} mods (${skippedPinned} pinned kept).`
+          : `Removed ${allowedIds.length} selected mod${allowedIds.length > 1 ? 's' : ''} from SPT directory.`,
         'warning'
       );
     }
@@ -916,6 +1101,38 @@ export const App: React.FC = () => {
     return true;
   };
 
+  const handleRestoreConfigEntry = async (entry: ConfigBackupEntry): Promise<boolean> => {
+    const bridge = getDesktopBridge();
+    if (bridge?.saveModConfigFile && entry.relativePath && settings.sptDirectory) {
+      const res = await bridge.saveModConfigFile({
+        sptDirectory: settings.sptDirectory,
+        relativePath: entry.relativePath,
+        content: entry.content,
+      });
+      if (res && typeof res === 'object' && res.success === false) {
+        return false;
+      }
+    }
+
+    setInstalledMods((prev) =>
+      prev.map((m) => {
+        const matchesMod = m.id === entry.modId;
+        const hasPathMatch = m.configFiles.some((f) => f.relativePath === entry.relativePath);
+        if (!matchesMod && !hasPathMatch) return m;
+        return {
+          ...m,
+          configFiles: m.configFiles.map((f) => {
+            if (f.relativePath === entry.relativePath || (matchesMod && f.id === entry.fileId)) {
+              return { ...f, content: entry.content };
+            }
+            return f;
+          }),
+        };
+      })
+    );
+    return true;
+  };
+
   // Diagnostics Export
   const handleExportDiagnostics = () => {
     const diagnostics = {
@@ -944,8 +1161,72 @@ export const App: React.FC = () => {
     showToast('Diagnostics Exported', 'Downloaded diagnostics manifest bundle.', 'success');
   };
 
+  // Global file drag-and-drop handler for installing mod archives anywhere in the app
+  const isFileDrag = (e: React.DragEvent) => Array.from(e.dataTransfer?.types || []).includes('Files');
+
+  const handleGlobalDragEnter = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsGlobalDragOver(true);
+  };
+
+  const handleGlobalDragOver = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+  };
+
+  const handleGlobalDragLeave = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return;
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsGlobalDragOver(false);
+    }
+  };
+
+  const handleGlobalDrop = (e: React.DragEvent) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsGlobalDragOver(false);
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length === 0) return;
+
+    let accepted = 0;
+    for (const file of files) {
+      if (/\.(zip|7z|rar)$/i.test(file.name)) {
+        handleInstallFromFile(file);
+        accepted++;
+      }
+    }
+    if (accepted === 0) {
+      showToast('Unsupported Archive', 'Drop .zip, .7z, or .rar mod archives to install.', 'warning');
+    }
+  };
+
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div
+      className="flex flex-col h-screen w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] relative"
+      onDragEnter={handleGlobalDragEnter}
+      onDragOver={handleGlobalDragOver}
+      onDragLeave={handleGlobalDragLeave}
+      onDrop={handleGlobalDrop}
+    >
+      {/* Window-wide Mod Archive Drop Overlay */}
+      {isGlobalDragOver && (
+        <div className="fixed inset-0 z-[70] bg-[var(--bg-canvas)]/88 backdrop-blur-xs flex items-center justify-center p-8 pointer-events-none">
+          <div className="w-full max-w-xl rounded-2xl border-2 border-dashed border-[var(--accent-bright)] bg-[var(--bg-surface)] px-8 py-12 text-center shadow-2xl">
+            <Upload className="w-11 h-11 text-[var(--accent-bright)] mx-auto mb-3" />
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+              Drop mod archive to install
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)] mt-1.5">
+              Accepts .zip, .7z, and .rar archives anywhere in Blacksite
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Slim Frameless Window Drag Strip */}
       <CustomTitleBar
         theme={settings.theme}
@@ -1069,6 +1350,9 @@ export const App: React.FC = () => {
             onBulkDisable={handleBulkDisableMods}
             onBulkUninstall={handleBulkUninstallMods}
             onInstallMissingDependency={handleInstallMissingDependency}
+            onOpenConfigBackup={() => setIsConfigBackupModalOpen(true)}
+            onOpenImportModlist={() => setIsImportModlistModalOpen(true)}
+            onTogglePinMod={handleTogglePinMod}
             onShowToast={showToast}
           />
         )}
@@ -1106,6 +1390,10 @@ export const App: React.FC = () => {
             }}
             onExportDiagnostics={handleExportDiagnostics}
             onExportMods={() => setIsExportModsModalOpen(true)}
+            onOpenConfigBackup={() => setIsConfigBackupModalOpen(true)}
+            onOpenImportModlist={() => setIsImportModlistModalOpen(true)}
+            onOpenDownloadModal={() => setIsDownloadModalOpen(true)}
+            onOpenShortcutsModal={() => setIsShortcutsModalOpen(true)}
             onShowToast={showToast}
           />
         )}
@@ -1186,6 +1474,13 @@ export const App: React.FC = () => {
         onClose={() => setIsLauncherOpen(false)}
         sptDirectory={settings.sptDirectory}
         sptVersion={settings.sptVersion}
+        installedMods={sortedInstalledMods}
+        onEditModConfig={setSelectedModForConfig}
+        onOpenModFolder={(mod) => {
+          const targets = [mod.serverPath, mod.clientPath].filter(Boolean) as string[];
+          if (targets.length > 0) handleOpenFolder(targets);
+          else handleOpenFolder(mod.kind === 'Client' ? 'client' : 'server');
+        }}
         onShowToast={showToast}
         onServerStatusChange={(running) => setIsSptServerRunning(running)}
       />
@@ -1201,6 +1496,24 @@ export const App: React.FC = () => {
         isOpen={isExportModsModalOpen}
         onClose={() => setIsExportModsModalOpen(false)}
         installedMods={sortedInstalledMods}
+        onShowToast={showToast}
+      />
+
+      <ConfigBackupModal
+        isOpen={isConfigBackupModalOpen}
+        onClose={() => setIsConfigBackupModalOpen(false)}
+        installedMods={sortedInstalledMods}
+        sptVersion={settings.sptVersion}
+        onRestoreEntry={handleRestoreConfigEntry}
+        onShowToast={showToast}
+      />
+
+      <ImportModlistModal
+        isOpen={isImportModlistModalOpen}
+        onClose={() => setIsImportModlistModalOpen(false)}
+        installedMods={sortedInstalledMods}
+        sptVersion={settings.sptVersion}
+        onInstallMod={(mod, version, targetSpt) => handleInstallMod(mod, version, targetSpt)}
         onShowToast={showToast}
       />
 
@@ -1288,8 +1601,17 @@ export const App: React.FC = () => {
           handleUpdateSettings({ theme: settings.theme === 'light' ? 'dark' : 'light' })
         }
         onOpenExportMods={() => setIsExportModsModalOpen(true)}
+        onOpenConfigBackup={() => setIsConfigBackupModalOpen(true)}
+        onOpenImportModlist={() => setIsImportModlistModalOpen(true)}
+        onOpenDownloadModal={() => setIsDownloadModalOpen(true)}
+        onOpenShortcutsModal={() => setIsShortcutsModalOpen(true)}
         onEditModConfig={setSelectedModForConfig}
         onToggleMod={handleToggleMod}
+      />
+
+      <KeyboardShortcutsModal
+        isOpen={isShortcutsModalOpen}
+        onClose={() => setIsShortcutsModalOpen(false)}
       />
 
       <TacticalConfirmModal {...confirmModalProps} />
