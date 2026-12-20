@@ -77,6 +77,7 @@ export const CustomTitleBar: React.FC<CustomTitleBarProps> = ({
 
   return (
     <header
+      data-tauri-drag-region
       className="h-[34px] bg-[var(--bg-sidebar)] border-b border-[var(--border-subtle)] pl-3.5 pr-0 flex items-center justify-between select-none shrink-0 relative z-[9999] cursor-default"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
       onDoubleClick={handleMaximize}

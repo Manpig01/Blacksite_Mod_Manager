@@ -175,6 +175,8 @@ function emblemUploadPlugin(): Plugin {
 // https://vitejs.dev/config/
 export default defineConfig({
   base: './',
+  clearScreen: false,
+  envPrefix: ['VITE_', 'TAURI_'],
   plugins: [react(), tailwindcss(), forgeImageProxyPlugin(), emblemUploadPlugin()],
   server: {
     host: '0.0.0.0',

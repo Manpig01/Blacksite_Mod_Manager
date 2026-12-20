@@ -17,10 +17,15 @@
     "test": "node --test tests/securityAndLayout.test.cjs",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "package:win": "tsc -b && vite build && electron-builder --win --x64",
-    "release": "tsc -b && vite build && electron-builder --win --x64 --publish never"
+    "release": "tsc -b && vite build && electron-builder --win --x64 --publish never",
+    "tauri:dev": "npx --yes @tauri-apps/cli@2 dev",
+    "tauri:build": "npx --yes @tauri-apps/cli@2 build --bundles nsis",
+    "rust:check": "cargo check --manifest-path src-tauri/Cargo.toml",
+    "rust:test": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
     "7zip-bin": "^5.2.0",
+    "@tauri-apps/api": "^2.13.0",
     "adm-zip": "^0.6.1",
     "lucide-react": "^1.16.0",
     "react": "^19.0.0",

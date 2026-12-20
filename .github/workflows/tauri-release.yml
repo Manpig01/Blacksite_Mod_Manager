@@ -1,0 +1,118 @@
+name: Public Release (Rust / Tauri v2 Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag (e.g. v2.1.1-rust)'
+        required: false
+        default: 'v2.1.1-rust'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-tauri-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-tauri:
+    name: Verify & Publish Tauri v2 Rust Windows Release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Setup Rust Stable Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo Build Artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: 'src-tauri -> target'
+
+      - name: Install Frontend Dependencies
+        shell: pwsh
+        run: |
+          npm ci --include=optional
+          if ($LASTEXITCODE -ne 0) {
+            npm install --include=optional
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Run Typecheck, Node Tests, and Rust Tests
+        run: |
+          npm run lint
+          npm test
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Tauri v2 Windows NSIS Installer & Standalone Binary
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+
+      - name: Stage Release Assets & SHA-256 Checksums
+        shell: pwsh
+        env:
+          INPUT_TAG_NAME: ${{ inputs.tag_name }}
+        run: |
+          $pkgVersion = (Get-Content package.json | ConvertFrom-Json).version
+          $releaseTag = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_TAG_NAME)) {
+            $env:INPUT_TAG_NAME
+          } else {
+            "v$pkgVersion-rust"
+          }
+          echo "PKG_VERSION=$pkgVersion" >> $env:GITHUB_ENV
+          echo "RELEASE_TAG=$releaseTag" >> $env:GITHUB_ENV
+
+          New-Item -ItemType Directory -Force -Path release-tauri | Out-Null
+
+          $nsisExe = Get-ChildItem -Path src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          if (-not $nsisExe) {
+            Write-Error "Tauri NSIS installer executable not found!"
+            exit 1
+          }
+          $setupOut = "release-tauri/Blacksite-Mod-Manager-Tauri-Setup-$pkgVersion.exe"
+          Copy-Item -Path $nsisExe.FullName -Destination $setupOut -Force
+
+          $portableBin = "src-tauri/target/release/blacksite-mod-manager.exe"
+          if (Test-Path $portableBin) {
+            Copy-Item -Path $portableBin -Destination "release-tauri/Blacksite-Mod-Manager-Tauri-Portable-$pkgVersion.exe" -Force
+          }
+
+          Get-ChildItem -Path release-tauri/*.exe | ForEach-Object {
+            $hash = Get-FileHash -Path $_.FullName -Algorithm SHA256
+            "$($hash.Hash)  $($_.Name)" | Out-File -Append -Encoding ascii -FilePath release-tauri/SHA256SUMS-tauri.txt
+          }
+          Get-Content release-tauri/SHA256SUMS-tauri.txt
+
+      - name: Publish GitHub Release (Rust / Tauri v2)
+        uses: softprops/action-gh-release@v2
+        if: success()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          name: "Blacksite Mod Manager v${{ env.PKG_VERSION }} (Rust / Tauri v2)"
+          tag_name: ${{ env.RELEASE_TAG }}
+          body: |
+            ## Blacksite Mod Manager — v${{ env.PKG_VERSION }} (Native Rust / Tauri v2)
+
+            Native Rust backend powered by **Tauri v2** and Windows **WebView2** with full feature parity alongside the Electron edition.
+
+            ### Download Assets
+            - **Tauri Setup Installer (`Blacksite-Mod-Manager-Tauri-Setup-${{ env.PKG_VERSION }}.exe`)**
+            - **Tauri Portable Binary (`Blacksite-Mod-Manager-Tauri-Portable-${{ env.PKG_VERSION }}.exe`)**
+            - **`SHA256SUMS-tauri.txt`**
+          draft: false
+          prerelease: true
+          files: |
+            release-tauri/*.exe
+            release-tauri/SHA256SUMS-tauri.txt

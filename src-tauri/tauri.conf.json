@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Blacksite Mod Manager",
+  "version": "2.1.1",
+  "identifier": "com.blacksite.modmanager",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:3000",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Blacksite Mod Manager - v2.1.1",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 1080,
+        "minHeight": 680,
+        "resizable": true,
+        "center": true,
+        "decorations": false,
+        "backgroundColor": "#121418",
+        "dragDropEnabled": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' asset: http://asset.localhost data: blob: https://*.sp-mod.com https://sp-mod.com https://*.sp-tarkov.com https://*.githubusercontent.com https://*.github.com https:; connect-src 'self' ipc: http://ipc.localhost https://*.sp-mod.com https://sp-mod.com https://*.sp-tarkov.com https://*.github.com https://*.githubusercontent.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "../public/app.ico",
+      "../public/emblem.png"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

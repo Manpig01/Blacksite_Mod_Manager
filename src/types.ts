@@ -578,6 +578,7 @@ export interface DesktopWindowControlAPI {
 
 export interface DesktopBridgeAPI {
   isElectron: boolean;
+  isTauri?: boolean;
   platform: string;
   version: string;
   cpuCount: number;

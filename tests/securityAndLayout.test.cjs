@@ -714,5 +714,46 @@ test('Version metadata, preload IPC contract, and GitHub workflows stay aligned 
   assert.equal(releaseYml.includes('Remove-Item package-lock.json'), false, 'release.yml must not delete package-lock.json');
 });
 
+test('Tauri v2 Rust backend maintains version sync, full IPC command parity, and security invariants', () => {
+  const root = path.join(__dirname, '..');
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const cargoToml = fs.readFileSync(path.join(root, 'src-tauri', 'Cargo.toml'), 'utf8');
+  const tauriConf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));
+  const capabilities = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri', 'capabilities', 'default.json'), 'utf8'));
+  const rustLib = fs.readFileSync(path.join(root, 'src-tauri', 'src', 'lib.rs'), 'utf8');
+  const rustArchive = fs.readFileSync(path.join(root, 'src-tauri', 'src', 'archive.rs'), 'utf8');
+  const bridgeSrc = fs.readFileSync(path.join(root, 'src', 'services', 'desktopBridgeService.ts'), 'utf8');
+  const tauriCi = fs.readFileSync(path.join(root, '.github', 'workflows', 'tauri-ci.yml'), 'utf8');
+  const tauriRelease = fs.readFileSync(path.join(root, '.github', 'workflows', 'tauri-release.yml'), 'utf8');
 
+  // Version sync across Cargo.toml, tauri.conf.json, and package.json
+  assert.ok(cargoToml.includes(`version = "${pkg.version}"`), 'Cargo.toml version must match package.json');
+  assert.equal(tauriConf.version, pkg.version, 'tauri.conf.json version must match package.json');
+  assert.equal(tauriConf.app.windows[0].title, `Blacksite Mod Manager - v${pkg.version}`);
+  assert.deepEqual(capabilities.windows, ['main'], 'Capabilities must be scoped strictly to main window');
 
+  // Every invoke('<cmd>') in desktopBridgeService.ts must be registered in lib.rs generate_handler!
+  const invokedCommands = new Set();
+  for (const match of bridgeSrc.matchAll(/invoke(?:<[^>]+>)?\(\s*'([a-z0-9_]+)'/g)) {
+    invokedCommands.add(match[1]);
+  }
+  assert.ok(invokedCommands.size >= 24, `Expected >=24 Tauri commands in bridge, found ${invokedCommands.size}`);
+  for (const cmd of invokedCommands) {
+    assert.ok(
+      rustLib.includes(`async fn ${cmd}(`) || rustLib.includes(`fn ${cmd}(`),
+      `Rust lib.rs must implement command "${cmd}"`
+    );
+    assert.ok(
+      rustLib.includes(`${cmd},`),
+      `Rust lib.rs generate_handler! must register command "${cmd}"`
+    );
+  }
+
+  // Security invariant: archive.rs must never pass -spf to 7za
+  assert.equal(rustArchive.includes('"-spf"'), false, 'Rust 7za extractor must never pass -spf');
+
+  // Rust CI & Release workflows must enforce clippy and cargo test
+  assert.ok(tauriCi.includes('cargo clippy'));
+  assert.ok(tauriCi.includes('cargo test'));
+  assert.ok(tauriRelease.includes('cargo test'));
+});
