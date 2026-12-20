@@ -18,6 +18,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Keyboard,
+  History,
 } from 'lucide-react';
 import { SettingsState, InstalledMod } from '../types';
 import { imageCacheService } from '../services/imageCacheService';
@@ -45,6 +46,7 @@ interface SettingsTabProps {
   onOpenImportModlist?: () => void;
   onOpenDownloadModal?: () => void;
   onOpenShortcutsModal?: () => void;
+  onOpenActivityLog?: () => void;
   onShowToast: (title: string, message: string, type: 'success' | 'info' | 'warning' | 'error') => void;
   onPickDirectory?: () => void;
   onRescanMods?: (customPath?: string) => void;
@@ -66,6 +68,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onOpenImportModlist,
   onOpenDownloadModal,
   onOpenShortcutsModal,
+  onOpenActivityLog,
   onShowToast,
 }) => {
   const [imageStats, setImageStats] = useState<{ count: number; totalSizeBytes: number }>({
@@ -648,6 +651,16 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 >
                   <FileUp className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
                   <span>Import Modlist JSON</span>
+                </button>
+              )}
+              {onOpenActivityLog && (
+                <button
+                  type="button"
+                  onClick={onOpenActivityLog}
+                  className="h-8 px-3 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <History className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+                  <span>Activity Log</span>
                 </button>
               )}
               {onOpenShortcutsModal && (

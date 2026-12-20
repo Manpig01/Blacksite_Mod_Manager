@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   Sliders,
   FolderOpen,
+  Download,
 } from 'lucide-react';
 import { InstalledMod } from '../types';
 import { useSptProcessMonitor } from '../hooks/useSptProcessMonitor';
@@ -190,6 +191,38 @@ export const SptLauncherModal: React.FC<SptLauncherModalProps> = ({
     );
   };
 
+  const handleExportLogs = () => {
+    const source = filteredLogs.length > 0 ? filteredLogs : logs;
+    if (source.length === 0) return;
+    const isFiltered = filteredLogs.length !== logs.length && (logSearch.trim() || levelFilter !== 'all');
+    const now = new Date();
+    const stamp = now.toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const header = [
+      'Blacksite Mod Manager - SPT Server Console Export',
+      `Exported: ${now.toISOString()}`,
+      `SPT Version: ${sptVersion}`,
+      `Target Path: ${sptDirectory}`,
+      `Lines Exported: ${source.length}${isFiltered ? ` (filtered from ${logs.length})` : ''}`,
+      '='.repeat(64),
+      '',
+    ].join('\n');
+    const body = source.map((l) => `[${l.timestamp}] [${l.level.toUpperCase()}] ${l.text}`).join('\n');
+    const blob = new Blob([header + body + '\n'], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `blacksite-spt-console-${stamp}.txt`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+    onShowToast(
+      'Logs Exported',
+      `Saved ${source.length} console line${source.length === 1 ? '' : 's'} as a .txt file.`,
+      'success'
+    );
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -264,6 +297,17 @@ export const SptLauncherModal: React.FC<SptLauncherModalProps> = ({
             >
               <Copy className="w-3.5 h-3.5" />
               <span>Copy</span>
+            </button>
+
+            <button
+              onClick={handleExportLogs}
+              disabled={logs.length === 0}
+              className="h-8 bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-40 text-[var(--text-primary)] text-xs px-2.5 rounded-lg border border-[var(--border-subtle)] flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Export visible console logs to a .txt file"
+              type="button"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export</span>
             </button>
 
             <button

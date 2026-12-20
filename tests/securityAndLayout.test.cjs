@@ -749,4 +749,12 @@ test('Tauri v2 Rust backend maintains version sync, full IPC command parity, and
   assert.ok(tauriCi.includes('cargo clippy'));
   assert.ok(tauriCi.includes('cargo test'));
   assert.ok(tauriRelease.includes('cargo test'));
+
+  // Native Tauri v2 drag-and-drop listener & system tray config invariants
+  assert.ok(cargoToml.includes('"tray-icon"'), 'Cargo.toml must enable tray-icon feature');
+  assert.equal(tauriConf.app.trayIcon?.id, 'blacksite-tray', 'tauri.conf.json must configure blacksite-tray');
+  assert.ok(rustLib.includes('WindowEvent::DragDrop'), 'lib.rs must listen to WindowEvent::DragDrop');
+  assert.ok(rustLib.includes('desktop:file-drop'), 'lib.rs must emit desktop:file-drop');
+  assert.ok(rustLib.includes('blacksite-tray'), 'lib.rs must bind blacksite-tray menu and click handlers');
+  assert.equal(bridgeSrc.includes('isElectron'), false, 'desktopBridgeService.ts must not contain isElectron');
 });

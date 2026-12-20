@@ -22,7 +22,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Mutex;
@@ -573,6 +575,83 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .setup(|app| {
+            if let Some(tray) = app.tray_by_id("blacksite-tray") {
+                let show_item = MenuItem::with_id(app, "tray-show", "Show Blacksite", true, None::<&str>)?;
+                let hide_item = MenuItem::with_id(app, "tray-hide", "Hide to Tray", true, None::<&str>)?;
+                let sep1 = PredefinedMenuItem::separator(app)?;
+                let launch_item = MenuItem::with_id(app, "tray-launch-spt", "Launch SPT", true, None::<&str>)?;
+                let stop_item = MenuItem::with_id(app, "tray-stop-spt", "Stop SPT Server", true, None::<&str>)?;
+                let sep2 = PredefinedMenuItem::separator(app)?;
+                let quit_item = MenuItem::with_id(app, "tray-quit", "Quit Blacksite", true, None::<&str>)?;
+
+                let menu = Menu::with_items(
+                    app,
+                    &[&show_item, &hide_item, &sep1, &launch_item, &stop_item, &sep2, &quit_item],
+                )?;
+                tray.set_menu(Some(menu))?;
+
+                let app_for_menu = app.handle().clone();
+                tray.on_menu_event(move |app_handle, event| match event.id.as_ref() {
+                    "tray-show" => {
+                        if let Some(win) = app_handle.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                        }
+                    }
+                    "tray-hide" => {
+                        if let Some(win) = app_handle.get_webview_window("main") {
+                            let _ = win.hide();
+                        }
+                    }
+                    "tray-launch-spt" => {
+                        if let Some(win) = app_handle.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                        }
+                        let _ = app_handle.emit("desktop:tray-launch-spt", true);
+                    }
+                    "tray-stop-spt" => {
+                        let state = app_handle.state::<AppState>();
+                        let launcher = Arc::clone(&state.spt_launcher);
+                        let handle = app_for_menu.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = launcher.stop_server(Some(&handle), 5000).await;
+                        });
+                    }
+                    "tray-quit" => {
+                        let state = app_handle.state::<AppState>();
+                        let launcher = Arc::clone(&state.spt_launcher);
+                        let flag = Arc::clone(&state.is_shutting_down);
+                        let handle = app_handle.clone();
+                        tauri::async_runtime::spawn(async move {
+                            graceful_shutdown_and_exit(handle, launcher, flag).await;
+                        });
+                    }
+                    _ => {}
+                });
+
+                tray.on_tray_icon_event(|tray_icon, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        if let Some(win) = tray_icon.app_handle().get_webview_window("main") {
+                            if win.is_visible().unwrap_or(false) {
+                                let _ = win.hide();
+                            } else {
+                                let _ = win.show();
+                                let _ = win.unminimize();
+                                let _ = win.set_focus();
+                            }
+                        }
+                    }
+                });
+            }
+
             if let Some(window) = app.get_webview_window("main") {
                 let app_handle = app.handle().clone();
                 let win_clone = window.clone();
@@ -585,6 +664,35 @@ pub fn run() {
                             let _ = app_handle.emit("window:maximized-change", is_max);
                         }
                     }
+                    WindowEvent::DragDrop(drag_event) => match drag_event {
+                        DragDropEvent::Enter { .. } => {
+                            let _ = app_handle.emit("desktop:file-drag-state", true);
+                        }
+                        DragDropEvent::Leave => {
+                            let _ = app_handle.emit("desktop:file-drag-state", false);
+                        }
+                        DragDropEvent::Drop { paths, .. } => {
+                            let _ = app_handle.emit("desktop:file-drag-state", false);
+                            let safe_paths: Vec<String> = paths
+                                .iter()
+                                .filter_map(|p| {
+                                    let s = p.to_string_lossy().trim().to_string();
+                                    if s.is_empty() || s.contains('\0') || s.len() > 4096 {
+                                        None
+                                    } else {
+                                        Some(s)
+                                    }
+                                })
+                                .collect();
+                            if !safe_paths.is_empty() {
+                                let _ = app_handle.emit(
+                                    "desktop:file-drop",
+                                    serde_json::json!({ "paths": safe_paths }),
+                                );
+                            }
+                        }
+                        _ => {}
+                    },
                     WindowEvent::CloseRequested { api, .. } => {
                         let state = app_handle.state::<AppState>();
                         if !state.is_shutting_down.load(Ordering::SeqCst) {

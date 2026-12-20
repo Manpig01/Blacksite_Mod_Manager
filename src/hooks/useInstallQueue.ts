@@ -26,6 +26,13 @@ interface UseInstallQueueParams {
   setInstalledMods: React.Dispatch<React.SetStateAction<InstalledMod[]>>;
   setStatusText: (text: string) => void;
   showToast: ShowToastFn;
+  onModInstalled?: (info: {
+    modId: string;
+    modName: string;
+    version: string;
+    previousVersion?: string;
+    isUpdate: boolean;
+  }) => void;
 }
 
 export function useInstallQueue({
@@ -34,6 +41,7 @@ export function useInstallQueue({
   setInstalledMods,
   setStatusText,
   showToast,
+  onModInstalled,
 }: UseInstallQueueParams) {
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const activeSimIntervalsRef = useRef<Map<string, ReturnType<typeof setInterval>>>(new Map());
@@ -77,7 +85,7 @@ export function useInstallQueue({
     parentMod: null,
   });
 
-  // Real-time IPC download and extraction progress subscription from Electron
+  // Real-time IPC download and extraction progress subscription from Tauri v2
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (bridge?.onInstallProgress) {
@@ -167,7 +175,7 @@ export function useInstallQueue({
 
       const bridge = getDesktopBridge();
 
-      // Desktop Native Electron Flow
+      // Desktop Native Tauri v2 Flow
       if (bridge?.installMod) {
         try {
           const installResult = await bridge.installMod({
@@ -228,6 +236,7 @@ export function useInstallQueue({
               : installResult.kind || extraMeta?.kind || 'Client';
           const isServer = resolvedKind === 'Server' || resolvedKind === 'Both';
 
+          const previousMod = installedMods.find((m) => m.id === targetGuid);
           setInstalledMods((prev) => {
             const existingIdx = prev.findIndex((m) => m.id === targetGuid);
             const existing = existingIdx >= 0 ? prev[existingIdx] : undefined;
@@ -266,6 +275,14 @@ export function useInstallQueue({
               return copy;
             }
             return [newInstalledMod, ...prev];
+          });
+
+          onModInstalled?.({
+            modId: targetGuid,
+            modName,
+            version,
+            previousVersion: previousMod?.version,
+            isUpdate: Boolean(previousMod && previousMod.version !== version),
           });
 
           showToast(
@@ -478,6 +495,7 @@ export function useInstallQueue({
                 : 'Client');
             const isServerMod = inferredKind === 'Server' || inferredKind === 'Both';
 
+            const previousMod = installedMods.find((m) => m.id === targetGuid);
             setInstalledMods((prev) => {
               const existingIdx = prev.findIndex((m) => m.id === targetGuid);
               const existing = existingIdx >= 0 ? prev[existingIdx] : undefined;
@@ -521,6 +539,14 @@ export function useInstallQueue({
               return [newInstalledMod, ...prev];
             });
 
+            onModInstalled?.({
+              modId: targetGuid,
+              modName,
+              version,
+              previousVersion: previousMod?.version,
+              isUpdate: Boolean(previousMod && previousMod.version !== version),
+            });
+
             showToast('Installation Complete', `Installed ${modName} v${version}.`, 'success');
             resolve(true);
           }
@@ -529,7 +555,7 @@ export function useInstallQueue({
         activeSimIntervalsRef.current.set(queueId, interval);
       });
     },
-    [settings, setInstalledMods, setStatusText, showToast]
+    [installedMods, onModInstalled, settings, setInstalledMods, setStatusText, showToast]
   );
 
   const handleCancelInstall = useCallback(
@@ -1020,6 +1046,34 @@ export function useInstallQueue({
     [queueInstall, showToast]
   );
 
+  const handleInstallFromFilePath = useCallback(
+    (localDiskPath: string) => {
+      const trimmed = localDiskPath.trim();
+      if (!trimmed) return;
+      const fileName = trimmed.replace(/\\/g, '/').split('/').filter(Boolean).pop() || trimmed;
+      if (!/\.(zip|7z|rar)$/i.test(fileName)) {
+        showToast('Unsupported Archive', 'Only .zip, .7z, or .rar archives can be installed.', 'warning');
+        return;
+      }
+      const cleanName = fileName.replace(/\.(zip|7z|rar)$/i, '');
+      queueInstall(
+        cleanName,
+        'Local Archive',
+        '1.0.0',
+        '',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        fileName,
+        undefined,
+        undefined,
+        trimmed
+      );
+    },
+    [queueInstall, showToast]
+  );
+
   return {
     queue,
     setQueue,
@@ -1033,6 +1087,7 @@ export function useInstallQueue({
     handleConfirmInstallAddonOnly,
     handleSelectVersion,
     handleInstallFromFile,
+    handleInstallFromFilePath,
     handleBatchDownloadMissingMods,
     selectedModForVersions,
     setSelectedModForVersions,

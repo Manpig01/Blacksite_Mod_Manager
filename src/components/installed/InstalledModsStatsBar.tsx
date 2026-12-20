@@ -12,6 +12,7 @@ import {
   MoreHorizontal,
   ArchiveRestore,
   FileUp,
+  History,
 } from 'lucide-react';
 
 interface InstalledModsStatsBarProps {
@@ -34,6 +35,7 @@ interface InstalledModsStatsBarProps {
   onOpenExportModal: () => void;
   onOpenConfigBackup?: () => void;
   onOpenImportModlist?: () => void;
+  onOpenActivityLog?: () => void;
   clientModPath?: string;
   serverModPath?: string;
 }
@@ -59,6 +61,7 @@ export const InstalledModsStatsBar: React.FC<InstalledModsStatsBarProps> = React
     onOpenExportModal,
     onOpenConfigBackup,
     onOpenImportModlist,
+    onOpenActivityLog,
     clientModPath = 'BepInEx/plugins',
     serverModPath = 'SPT/user/mods',
   }) => {
@@ -267,6 +270,19 @@ export const InstalledModsStatsBar: React.FC<InstalledModsStatsBarProps> = React
                   >
                     <FileUp className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
                     <span>Import Modlist JSON</span>
+                  </button>
+                )}
+                {onOpenActivityLog && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenActivityLog();
+                    }}
+                    className="w-full px-3 py-2 text-left hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <History className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+                    <span>Activity Log</span>
                   </button>
                 )}
 

@@ -1,4 +1,4 @@
-import { InstalledMod, SettingsState, ModProfile } from '../types';
+import { InstalledMod, SettingsState, ModProfile, ModActivityEntry } from '../types';
 import { INITIAL_PROFILES } from '../data/fixtureCatalog';
 import { getKnownDependencyMeta } from '../data/knownDependencies';
 
@@ -7,6 +7,8 @@ const INSTALLED_MODS_KEY = 'blacksite_installed_mods_v1';
 const PROFILES_KEY = 'blacksite_profiles_v1';
 const CONFLICT_IGNORES_KEY = 'blacksite_conflict_ignores_v1';
 const FAVORITE_MODS_KEY = 'blacksite_favorite_mods_v1';
+const ACTIVITY_LOG_KEY = 'blacksite_activity_log_v1';
+const MAX_ACTIVITY_ENTRIES = 200;
 
 let modsWriteTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingModsPayload: InstalledMod[] | null = null;
@@ -378,6 +380,42 @@ export const storageService = {
   isModFavorite(modId: number): boolean {
     const set = new Set(this.loadFavoriteModIds());
     return set.has(modId);
+  },
+
+  loadActivityLog(): ModActivityEntry[] {
+    try {
+      const saved = localStorage.getItem(ACTIVITY_LOG_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  },
+
+  appendActivityLog(entry: Omit<ModActivityEntry, 'id' | 'timestamp'>): ModActivityEntry[] {
+    const nextEntry: ModActivityEntry = {
+      ...entry,
+      id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: new Date().toISOString(),
+    };
+    const updated = [nextEntry, ...this.loadActivityLog()].slice(0, MAX_ACTIVITY_ENTRIES);
+    try {
+      localStorage.setItem(ACTIVITY_LOG_KEY, JSON.stringify(updated));
+    } catch {
+      // ignore
+    }
+    return updated;
+  },
+
+  clearActivityLog(): void {
+    try {
+      localStorage.removeItem(ACTIVITY_LOG_KEY);
+    } catch {
+      // ignore
+    }
   },
 };
 

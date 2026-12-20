@@ -25,6 +25,13 @@
         "dragDropEnabled": true
       }
     ],
+    "trayIcon": {
+      "id": "blacksite-tray",
+      "iconPath": "../public/emblem.png",
+      "iconAsTemplate": false,
+      "menuOnLeftClick": false,
+      "tooltip": "Blacksite Mod Manager - v2.1.1"
+    },
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' asset: http://asset.localhost data: blob: https://*.sp-mod.com https://sp-mod.com https://*.sp-tarkov.com https://*.githubusercontent.com https://*.github.com https:; connect-src 'self' ipc: http://ipc.localhost https://*.sp-mod.com https://sp-mod.com https://*.sp-tarkov.com https://*.github.com https://*.githubusercontent.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     }

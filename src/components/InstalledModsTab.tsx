@@ -59,6 +59,7 @@ interface InstalledModsTabProps {
   onSortChange?: (field: InstalledSortField, direction: 'asc' | 'desc') => void;
   onOpenConfigBackup?: () => void;
   onOpenImportModlist?: () => void;
+  onOpenActivityLog?: () => void;
   onTogglePinMod?: (modId: string) => void;
 }
 
@@ -95,6 +96,7 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
   onSortChange,
   onOpenConfigBackup,
   onOpenImportModlist,
+  onOpenActivityLog,
   onTogglePinMod,
 }) => {
   const [searchText, setSearchText] = useState('');
@@ -824,6 +826,7 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
         onOpenExportModal={() => setIsExportModalOpen(true)}
         onOpenConfigBackup={onOpenConfigBackup}
         onOpenImportModlist={onOpenImportModlist}
+        onOpenActivityLog={onOpenActivityLog}
         clientModPath={clientModPath}
         serverModPath={serverModPath}
       />

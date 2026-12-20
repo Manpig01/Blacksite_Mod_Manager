@@ -181,7 +181,7 @@ export function useSptProcessMonitor(
       return;
     }
 
-    // Web Fallback Simulation (for preview environments without native Electron child_process)
+    // Web Fallback Simulation (for preview environments without native Tauri v2 backend)
     const t1 = setTimeout(() => {
       appendLogs([
         {

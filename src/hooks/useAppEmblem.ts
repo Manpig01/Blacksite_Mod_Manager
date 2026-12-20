@@ -68,7 +68,7 @@ export function useAppEmblem() {
       setHasCustomEmblem(true);
       window.dispatchEvent(new CustomEvent(UPDATE_EVENT));
 
-      // If running inside desktop Electron, notify bridge
+      // If running inside Tauri v2 desktop, notify bridge
       const bridge = getDesktopBridge();
       if (bridge?.setCustomEmblem) {
         bridge.setCustomEmblem(dataUrl);

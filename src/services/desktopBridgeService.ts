@@ -66,7 +66,6 @@ function subscribeTauriEvent<T>(
 
 function createTauriBridge(): DesktopBridgeAPI {
   const bridge: DesktopBridgeAPI = {
-    isElectron: false,
     isTauri: true,
     platform: 'win32',
     version: APP_VERSION,
@@ -162,6 +161,15 @@ function createTauriBridge(): DesktopBridgeAPI {
 
     onSptServerExit: (callback: (data: { code: number; signal?: string }) => void) =>
       subscribeTauriEvent<{ code: number; signal?: string }>('spt:server-exit', callback),
+
+    onFileDrop: (callback: (data: { paths: string[] }) => void) =>
+      subscribeTauriEvent<{ paths: string[] }>('desktop:file-drop', callback),
+
+    onFileDragState: (callback: (isDragging: boolean) => void) =>
+      subscribeTauriEvent<boolean>('desktop:file-drag-state', callback),
+
+    onTrayLaunchSpt: (callback: () => void) =>
+      subscribeTauriEvent<unknown>('desktop:tray-launch-spt', () => callback()),
 
     setCustomEmblem: async (dataUrl: string) => {
       await invoke<boolean>('app_set_custom_emblem', { dataUrl });

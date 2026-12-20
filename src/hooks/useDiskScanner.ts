@@ -240,7 +240,7 @@ export function useDiskScanner({
     ]
   );
 
-  // Synchronize real mods from disk on launch if running in Electron desktop
+  // Synchronize real mods from disk on launch if running in Tauri v2 desktop
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (bridge?.scanInstalledMods && settings.sptDirectory) {
@@ -249,7 +249,7 @@ export function useDiskScanner({
   }, []);
 
   const handlePickDirectory = useCallback(async () => {
-    // 1. Electron Desktop Native OS Folder Picker
+    // 1. Tauri v2 Desktop Native OS Folder Picker
     const bridge = getDesktopBridge();
     if (bridge?.selectDirectory) {
       try {
@@ -277,7 +277,7 @@ export function useDiskScanner({
       }
     }
 
-    // 3. In-app modal fallback when running outside Electron / File System Access API
+    // 3. In-app modal fallback when running outside Tauri v2 / File System Access API
     if (onRequestManualDirectory) {
       onRequestManualDirectory();
     } else {

@@ -11,8 +11,7 @@ export function getProxiedForgeImageUrl(url?: string | null): string | null {
   if (trimmed.startsWith('/api/forge-image') || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) {
     return trimmed;
   }
-  // In Electron desktop environment, return direct HTTPS URL because main process
-  // webRequest.onBeforeSendHeaders automatically attaches Referer: https://sp-mod.com/
+  // In Tauri v2 desktop environment, return direct HTTPS URL (or native image cache fetch)
   if (isDesktopEnvironment()) {
     return trimmed;
   }

@@ -20,6 +20,7 @@ import { ImportModlistModal } from './components/ImportModlistModal';
 import { ManualExtractModal } from './components/ManualExtractModal';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
+import { ActivityLogModal } from './components/ActivityLogModal';
 import { TacticalConfirmModal } from './components/TacticalConfirmModal';
 import { ToastContainer } from './components/ToastContainer';
 import { APP_VERSION, APP_VERSION_TAG, APP_FULL_TITLE } from './constants/appVersion';
@@ -33,6 +34,8 @@ import {
   ModKind,
   SettingsState,
   ModTag,
+  ModActivityEntry,
+  ModActivityType,
 } from './types';
 import { storageService } from './services/storageService';
 import { apiService } from './services/apiService';
@@ -153,12 +156,28 @@ export const App: React.FC = () => {
   const [isImportModlistModalOpen, setIsImportModlistModalOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
+  const [isActivityLogOpen, setIsActivityLogOpen] = useState(false);
+  const [activityLog, setActivityLog] = useState<ModActivityEntry[]>(storageService.loadActivityLog);
   const [isManualPathModalOpen, setIsManualPathModalOpen] = useState(false);
   const [manualPathInput, setManualPathInput] = useState('');
   const [isGlobalDragOver, setIsGlobalDragOver] = useState(false);
   const dragDepthRef = useRef(0);
   const startupUpdateCheckedRef = useRef(false);
   const startupAppUpdateCheckedRef = useRef(false);
+
+  const recordActivity = useCallback(
+    (entry: {
+      type: ModActivityType;
+      modName: string;
+      modId?: string;
+      version?: string;
+      previousVersion?: string;
+      details?: string;
+    }) => {
+      setActivityLog(storageService.appendActivityLog(entry));
+    },
+    []
+  );
 
   const handleUpdateSettings = useCallback((partial: Partial<SettingsState>) => {
     setSettings((prev) => {
@@ -194,6 +213,7 @@ export const App: React.FC = () => {
     handleConfirmInstallAddonOnly,
     handleSelectVersion,
     handleInstallFromFile,
+    handleInstallFromFilePath,
     selectedModForVersions,
     setSelectedModForVersions,
     versionRecoveryNotice,
@@ -210,6 +230,16 @@ export const App: React.FC = () => {
     setInstalledMods,
     setStatusText,
     showToast,
+    onModInstalled: ({ modId, modName, version, previousVersion, isUpdate }) => {
+      recordActivity({
+        type: isUpdate ? 'update' : 'install',
+        modId,
+        modName,
+        version,
+        previousVersion,
+        details: isUpdate && previousVersion ? `Updated from v${previousVersion} to v${version}` : `Installed v${version}`,
+      });
+    },
   });
 
   // Initialize Catalog Metadata
@@ -255,11 +285,47 @@ export const App: React.FC = () => {
     onSelectTab: setActiveTab,
     onOpenShortcutsModal: () => setIsShortcutsModalOpen((prev) => !prev),
     onDismissModal: () => {
+      if (isActivityLogOpen) { setIsActivityLogOpen(false); return true; }
       if (isShortcutsModalOpen) { setIsShortcutsModalOpen(false); return true; }
       if (isCommandPaletteOpen) { setIsCommandPaletteOpen(false); return true; }
       return false;
     },
   });
+
+  // Native Tauri v2 OS drag-and-drop & system tray event listeners
+  useEffect(() => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.isTauri) return;
+
+    const unsubDrag = bridge.onFileDragState?.((isDragging) => {
+      setIsGlobalDragOver(Boolean(isDragging));
+      if (!isDragging) dragDepthRef.current = 0;
+    });
+
+    const unsubDrop = bridge.onFileDrop?.(({ paths }) => {
+      setIsGlobalDragOver(false);
+      dragDepthRef.current = 0;
+      const list = Array.isArray(paths) ? paths : [];
+      const archives = list.filter((p) => /\.(zip|7z|rar)$/i.test(p));
+      if (archives.length === 0) {
+        if (list.length > 0) {
+          showToast('Unsupported Archive', 'Only .zip, .7z, or .rar files are supported.', 'warning');
+        }
+        return;
+      }
+      archives.forEach((p) => handleInstallFromFilePath(p));
+    });
+
+    const unsubTrayLaunch = bridge.onTrayLaunchSpt?.(() => {
+      setIsLauncherOpen(true);
+    });
+
+    return () => {
+      unsubDrag?.();
+      unsubDrop?.();
+      unsubTrayLaunch?.();
+    };
+  }, [handleInstallFromFilePath, showToast]);
 
   // Mod Management Actions
   const handleToggleMod = async (modId: string) => {
@@ -297,6 +363,12 @@ export const App: React.FC = () => {
         return m;
       })
     );
+    recordActivity({
+      type: newState ? 'disable' : 'enable',
+      modId,
+      modName: mod.name,
+      version: mod.version,
+    });
     showToast(
       newState ? 'Mod Disabled' : 'Mod Enabled',
       `${mod.name} is now ${newState ? 'disabled (.disabled)' : 'active'}.`,
@@ -320,6 +392,12 @@ export const App: React.FC = () => {
         storageService.saveInstalledModsDebounced(updated);
         return updated;
       });
+      recordActivity({
+        type: nextPinned ? 'pin' : 'unpin',
+        modId,
+        modName: target.name,
+        version: target.version,
+      });
       showToast(
         nextPinned ? 'Mod Pinned' : 'Mod Unpinned',
         nextPinned
@@ -338,7 +416,7 @@ export const App: React.FC = () => {
         }
       );
     },
-    [installedMods, showToast]
+    [installedMods, recordActivity, showToast]
   );
 
   const handleUninstallMod = async (modId: string) => {
@@ -371,6 +449,13 @@ export const App: React.FC = () => {
         const next = prev.filter((m) => m.id !== modId);
         storageService.saveInstalledMods(next);
         return next;
+      });
+      recordActivity({
+        type: 'uninstall',
+        modId,
+        modName: mod.name,
+        version: mod.version,
+        details: 'Removed from SPT directory',
       });
       showToast('Mod Uninstalled', `Deleted ${mod.name} from SPT folder.`, 'warning');
     }
@@ -1352,6 +1437,7 @@ export const App: React.FC = () => {
             onInstallMissingDependency={handleInstallMissingDependency}
             onOpenConfigBackup={() => setIsConfigBackupModalOpen(true)}
             onOpenImportModlist={() => setIsImportModlistModalOpen(true)}
+            onOpenActivityLog={() => setIsActivityLogOpen(true)}
             onTogglePinMod={handleTogglePinMod}
             onShowToast={showToast}
           />
@@ -1394,6 +1480,7 @@ export const App: React.FC = () => {
             onOpenImportModlist={() => setIsImportModlistModalOpen(true)}
             onOpenDownloadModal={() => setIsDownloadModalOpen(true)}
             onOpenShortcutsModal={() => setIsShortcutsModalOpen(true)}
+            onOpenActivityLog={() => setIsActivityLogOpen(true)}
             onShowToast={showToast}
           />
         )}
@@ -1604,9 +1691,21 @@ export const App: React.FC = () => {
         onOpenConfigBackup={() => setIsConfigBackupModalOpen(true)}
         onOpenImportModlist={() => setIsImportModlistModalOpen(true)}
         onOpenDownloadModal={() => setIsDownloadModalOpen(true)}
+        onOpenActivityLog={() => setIsActivityLogOpen(true)}
         onOpenShortcutsModal={() => setIsShortcutsModalOpen(true)}
         onEditModConfig={setSelectedModForConfig}
         onToggleMod={handleToggleMod}
+      />
+
+      <ActivityLogModal
+        isOpen={isActivityLogOpen}
+        onClose={() => setIsActivityLogOpen(false)}
+        entries={activityLog}
+        onClearLog={() => {
+          storageService.clearActivityLog();
+          setActivityLog([]);
+        }}
+        onShowToast={showToast}
       />
 
       <KeyboardShortcutsModal

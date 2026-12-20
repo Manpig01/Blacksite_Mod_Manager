@@ -211,6 +211,19 @@ export interface ToastMessage {
   action?: ToastAction;
 }
 
+export type ModActivityType = 'install' | 'update' | 'uninstall' | 'enable' | 'disable' | 'pin' | 'unpin';
+
+export interface ModActivityEntry {
+  id: string;
+  timestamp: string;
+  type: ModActivityType;
+  modName: string;
+  modId?: string;
+  version?: string;
+  previousVersion?: string;
+  details?: string;
+}
+
 export type CatalogSortOption =
   | 'downloads'
   | 'recent'
@@ -473,7 +486,7 @@ export interface CheckModUpdatesResult {
 }
 
 // ==========================================
-// Electron Desktop IPC Bridge Types
+// Tauri v2 Desktop IPC Bridge Types
 // ==========================================
 
 export interface DesktopSptDirectoryInfo {
@@ -585,8 +598,7 @@ export interface DesktopWindowControlAPI {
 }
 
 export interface DesktopBridgeAPI {
-  isElectron: boolean;
-  isTauri?: boolean;
+  isTauri: boolean;
   platform: string;
   version: string;
   cpuCount: number;
@@ -628,6 +640,9 @@ export interface DesktopBridgeAPI {
   onSptServerLog?: (callback: (data: DesktopServerLogEvent) => void) => () => void;
   onSptClientLaunched?: (callback: (data: { launcherName: string }) => void) => () => void;
   onSptServerExit?: (callback: (data: { code: number; signal?: string }) => void) => () => void;
+  onFileDrop?: (callback: (data: { paths: string[] }) => void) => () => void;
+  onFileDragState?: (callback: (isDragging: boolean) => void) => () => void;
+  onTrayLaunchSpt?: (callback: () => void) => () => void;
   setCustomEmblem?: (dataUrl: string) => Promise<void> | void;
   updateAppIcon?: (buffer: ArrayBuffer) => Promise<void> | void;
   resetCustomEmblem?: () => Promise<void> | void;

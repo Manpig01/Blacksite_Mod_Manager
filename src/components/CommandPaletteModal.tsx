@@ -19,6 +19,7 @@ import {
   FileUp,
   MonitorDown,
   Keyboard,
+  History,
 } from 'lucide-react';
 import { InstalledMod } from '../types';
 import { NavTabId } from './Sidebar';
@@ -41,6 +42,7 @@ interface CommandPaletteModalProps {
   onOpenImportModlist?: () => void;
   onOpenDownloadModal?: () => void;
   onOpenShortcutsModal?: () => void;
+  onOpenActivityLog?: () => void;
   onEditModConfig: (mod: InstalledMod) => void;
   onToggleMod: (modId: string) => void;
 }
@@ -74,6 +76,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenImportModlist,
   onOpenDownloadModal,
   onOpenShortcutsModal,
+  onOpenActivityLog,
   onEditModConfig,
   onToggleMod,
 }) => {
@@ -194,6 +197,19 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             },
           ]
         : []),
+      ...(onOpenActivityLog
+        ? [
+            {
+              id: 'act-activity-log',
+              section: 'Actions' as const,
+              label: 'Mod Activity Log',
+              subtitle: 'Review recent installs, updates, uninstalls, toggles, and pins',
+              keywords: 'activity log history audit timeline installs updates uninstalls',
+              icon: History,
+              onSelect: onOpenActivityLog,
+            },
+          ]
+        : []),
       ...(onOpenShortcutsModal
         ? [
             {
@@ -285,6 +301,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     onOpenConfigBackup,
     onOpenImportModlist,
     onOpenDownloadModal,
+    onOpenActivityLog,
     onOpenShortcutsModal,
     onNavigateTab,
     onEditModConfig,
