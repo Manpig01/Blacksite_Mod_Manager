@@ -1809,7 +1809,7 @@ pub fn clear_temp_directories(spt_directory: Option<&str>) -> DesktopClearTempRe
     let mut reclaimed_bytes: u64 = 0;
     let mut deleted_count: usize = 0;
 
-    let mut wipe_dir_accounting = |dir: &Path| {
+    fn wipe_dir_accounting(dir: &Path, reclaimed_bytes: &mut u64, deleted_count: &mut usize) {
         if !dir.exists() {
             return;
         }
@@ -1817,21 +1817,25 @@ pub fn clear_temp_directories(spt_directory: Option<&str>) -> DesktopClearTempRe
             let p = entry.path();
             if entry.file_type().is_file() {
                 if let Ok(m) = fs::metadata(p) {
-                    reclaimed_bytes = reclaimed_bytes.saturating_add(m.len());
+                    *reclaimed_bytes = reclaimed_bytes.saturating_add(m.len());
                 }
                 if fs::remove_file(p).is_ok() {
-                    deleted_count += 1;
+                    *deleted_count += 1;
                 }
             } else if entry.file_type().is_dir() && fs::remove_dir(p).is_ok() {
-                deleted_count += 1;
+                *deleted_count += 1;
             }
         }
-    };
+    }
 
     if let Some(raw) = spt_directory {
         let root = normalize_spt_root(raw);
         if root.exists() {
-            wipe_dir_accounting(&root.join(".blacksite_staging"));
+            wipe_dir_accounting(
+                &root.join(".blacksite_staging"),
+                &mut reclaimed_bytes,
+                &mut deleted_count,
+            );
         }
     }
 
@@ -1846,7 +1850,7 @@ pub fn clear_temp_directories(spt_directory: Option<&str>) -> DesktopClearTempRe
             {
                 let p = entry.path();
                 if p.is_dir() {
-                    wipe_dir_accounting(&p);
+                    wipe_dir_accounting(&p, &mut reclaimed_bytes, &mut deleted_count);
                 } else {
                     if let Ok(m) = fs::metadata(&p) {
                         reclaimed_bytes = reclaimed_bytes.saturating_add(m.len());

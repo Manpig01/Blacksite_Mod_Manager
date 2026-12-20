@@ -431,21 +431,21 @@ async fn spt_launch(
     app: AppHandle,
     state: State<'_, AppState>,
     params: LaunchSptParams,
-) -> LaunchSptResult {
-    state
+) -> Result<LaunchSptResult, String> {
+    Ok(state
         .spt_launcher
         .launch_sequence(app, params.spt_directory, params.spt_version)
-        .await
+        .await)
 }
 
 #[tauri::command]
-async fn spt_stop(app: AppHandle, state: State<'_, AppState>) -> bool {
-    state.spt_launcher.stop_server(Some(&app), 5000).await
+async fn spt_stop(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    Ok(state.spt_launcher.stop_server(Some(&app), 5000).await)
 }
 
 #[tauri::command]
-async fn spt_status(state: State<'_, AppState>) -> DesktopSptStatusResult {
-    state.spt_launcher.status().await
+async fn spt_status(state: State<'_, AppState>) -> Result<DesktopSptStatusResult, String> {
+    Ok(state.spt_launcher.status().await)
 }
 
 #[tauri::command]
@@ -543,13 +543,13 @@ async fn graceful_shutdown_and_exit(app: AppHandle, state: Arc<SptLauncherManage
 }
 
 #[tauri::command]
-async fn window_close(app: AppHandle, state: State<'_, AppState>) -> bool {
+async fn window_close(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
     let launcher = Arc::clone(&state.spt_launcher);
     let flag = Arc::clone(&state.is_shutting_down);
     tauri::async_runtime::spawn(async move {
         graceful_shutdown_and_exit(app, launcher, flag).await;
     });
-    true
+    Ok(true)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
