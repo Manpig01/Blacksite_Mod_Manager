@@ -218,17 +218,12 @@ pub fn is_private_or_loopback_host(hostname: &str) -> bool {
     }
 
     // Fallback prefix check for abbreviated IPv6 literals
-    if h.starts_with("fc")
+    h.starts_with("fc")
         || h.starts_with("fd")
         || h.starts_with("fe8")
         || h.starts_with("fe9")
         || h.starts_with("fea")
         || h.starts_with("feb")
-    {
-        return true;
-    }
-
-    false
 }
 
 /// Validates that a remote image URL is HTTPS and hosted on an allowlisted Forge/GitHub CDN domain.

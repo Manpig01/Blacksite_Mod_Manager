@@ -135,24 +135,24 @@ fn is_bare_drive_root(path: &Path) -> bool {
 fn open_dir_native_fallback(path: &Path) -> bool {
     #[cfg(windows)]
     {
-        return std::process::Command::new("explorer.exe")
+        std::process::Command::new("explorer.exe")
             .arg(path)
             .spawn()
-            .is_ok();
+            .is_ok()
     }
     #[cfg(target_os = "macos")]
     {
-        return std::process::Command::new("open")
+        std::process::Command::new("open")
             .arg(path)
             .spawn()
-            .is_ok();
+            .is_ok()
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        return std::process::Command::new("xdg-open")
+        std::process::Command::new("xdg-open")
             .arg(path)
             .spawn()
-            .is_ok();
+            .is_ok()
     }
 }
 
@@ -160,26 +160,26 @@ fn reveal_item_native_fallback(path: &Path) -> bool {
     #[cfg(windows)]
     {
         let arg = format!("/select,{}", path.to_string_lossy());
-        return std::process::Command::new("explorer.exe")
+        std::process::Command::new("explorer.exe")
             .arg(arg)
             .spawn()
-            .is_ok();
+            .is_ok()
     }
     #[cfg(target_os = "macos")]
     {
-        return std::process::Command::new("open")
+        std::process::Command::new("open")
             .args(["-R"])
             .arg(path)
             .spawn()
-            .is_ok();
+            .is_ok()
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         let target = path.parent().unwrap_or(path);
-        return std::process::Command::new("xdg-open")
+        std::process::Command::new("xdg-open")
             .arg(target)
             .spawn()
-            .is_ok();
+            .is_ok()
     }
 }
 

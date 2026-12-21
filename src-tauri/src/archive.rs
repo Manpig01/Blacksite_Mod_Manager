@@ -485,15 +485,11 @@ fn inspect_manifest_via_7za(
                     }
                     cur_attrs = Some(attr);
                 }
-                "symbolic link" => {
-                    if !v.trim().is_empty() {
-                        cur_symlink = true;
-                    }
+                "symbolic link" if !v.trim().is_empty() => {
+                    cur_symlink = true;
                 }
-                "mode" => {
-                    if v.trim().starts_with('l') {
-                        cur_symlink = true;
-                    }
+                "mode" if v.trim().starts_with('l') => {
+                    cur_symlink = true;
                 }
                 _ => {}
             }
@@ -517,6 +513,7 @@ fn inspect_manifest_via_7za(
 /// 1. Native Rust ZIP extraction for `.zip` archives.
 /// 2. Pre-validated 7-Zip extraction (strictly without `-spf`) for `.7z`, `.rar`, or fallback.
 /// 3. System `tar` fallback for `.tar.gz` / `.zip`.
+///
 /// Always verifies the extracted staging tree with `lstat` and wipes staging on any failure.
 pub fn extract_archive<F>(
     archive_path: &Path,
