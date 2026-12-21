@@ -687,14 +687,18 @@ test('Safe HTML description sanitizer strips scripts, iframes, event handlers, a
   assert.equal(isSafeHttpUrl('data:text/html,<script>alert(1)</script>'), null);
 });
 
-test('Version metadata stays aligned at v2.1.1 and legacy Electron runtime is retired', () => {
+test('Version metadata stays aligned across manifests and legacy Electron runtime is retired', () => {
   const root = path.join(__dirname, '..');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const releaseYml = fs.readFileSync(path.join(root, '.github', 'workflows', 'tauri-release.yml'), 'utf8');
 
-  assert.equal(pkg.version, '2.1.1');
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/, 'package.json version must be valid X.Y.Z semver');
   assert.ok(indexHtml.includes(`<title>Blacksite Mod Manager - v${pkg.version}</title>`));
   assert.ok(indexHtml.includes(`content="Blacksite Mod Manager - v${pkg.version}"`));
+  assert.ok(fs.existsSync(path.join(root, 'scripts', 'bump-version.mjs')), 'scripts/bump-version.mjs must exist');
+  assert.ok(releaseYml.includes('scripts/bump-version.mjs'), 'tauri-release.yml must auto-bump version');
+  assert.ok(releaseYml.includes('[skip ci]'), 'tauri-release.yml must guard against release commit loops');
 
   // Legacy Electron runtime, dependencies, scripts, builder config, and workflows are retired
   assert.equal(pkg.main, undefined, 'package.json must not declare Electron main entry');

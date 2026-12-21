@@ -1,12 +1,23 @@
 name: Public Release (Rust / Tauri v2 Windows)
 
 on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
   workflow_dispatch:
     inputs:
-      tag_name:
-        description: 'Release tag (e.g. v2.1.1-rust)'
+      bump_type:
+        description: 'Version bump type (patch, minor, major, or none)'
         required: false
-        default: 'v2.1.1-rust'
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+          - none
 
 permissions:
   contents: write
@@ -17,12 +28,19 @@ concurrency:
 
 jobs:
   release-tauri:
-    name: Verify & Publish Tauri v2 Rust Windows Release
+    name: Auto-Bump, Verify & Publish Tauri v2 Release
     runs-on: windows-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!startsWith(github.event.head_commit.message, 'chore(release):') &&
+       !contains(github.event.head_commit.message, '[skip ci]'))
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -40,6 +58,26 @@ jobs:
         with:
           workspaces: 'src-tauri -> target'
 
+      - name: Bump Version Across Manifests
+        shell: pwsh
+        env:
+          INPUT_BUMP_TYPE: ${{ inputs.bump_type }}
+        run: |
+          $bumpMode = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_BUMP_TYPE)) {
+            $env:INPUT_BUMP_TYPE
+          } else {
+            'patch'
+          }
+          $out = node scripts/bump-version.mjs $bumpMode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out | ForEach-Object {
+            Write-Host $_
+            echo $_ >> $env:GITHUB_ENV
+          }
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          echo "PKG_VERSION=$version" >> $env:GITHUB_ENV
+          echo "RELEASE_TAG=v$version" >> $env:GITHUB_ENV
+
       - name: Install Frontend Dependencies
         shell: pwsh
         run: |
@@ -49,7 +87,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
-      - name: Run Typecheck, Node Tests, and Rust Tests
+      - name: Run Typecheck, Node Tests, Clippy, and Rust Tests
         run: |
           npm run lint
           npm test
@@ -61,18 +99,8 @@ jobs:
 
       - name: Stage Release Assets & SHA-256 Checksums
         shell: pwsh
-        env:
-          INPUT_TAG_NAME: ${{ inputs.tag_name }}
         run: |
-          $pkgVersion = (Get-Content package.json | ConvertFrom-Json).version
-          $releaseTag = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_TAG_NAME)) {
-            $env:INPUT_TAG_NAME
-          } else {
-            "v$pkgVersion-rust"
-          }
-          echo "PKG_VERSION=$pkgVersion" >> $env:GITHUB_ENV
-          echo "RELEASE_TAG=$releaseTag" >> $env:GITHUB_ENV
-
+          $pkgVersion = $env:PKG_VERSION
           New-Item -ItemType Directory -Force -Path release-tauri | Out-Null
 
           $nsisExe = Get-ChildItem -Path src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
@@ -94,25 +122,44 @@ jobs:
           }
           Get-Content release-tauri/SHA256SUMS-tauri.txt
 
+      - name: Commit Bumped Version & Tag Release
+        if: success() && env.BUMPED == 'true'
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add package.json index.html src/constants/appVersion.ts src-tauri/Cargo.toml src-tauri/tauri.conf.json
+          if (Test-Path package-lock.json) {
+            git add package-lock.json
+          }
+
+          $tag = $env:RELEASE_TAG
+          git commit -m "chore(release): bump version to $tag [skip ci]"
+          git pull --rebase origin main
+          git tag -a $tag -m "Blacksite Mod Manager $tag"
+          git push origin main --follow-tags
+
       - name: Publish GitHub Release (Rust / Tauri v2)
         uses: softprops/action-gh-release@v2
         if: success()
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          name: "Blacksite Mod Manager v${{ env.PKG_VERSION }} (Rust / Tauri v2)"
+          name: "Blacksite Mod Manager v${{ env.PKG_VERSION }}"
           tag_name: ${{ env.RELEASE_TAG }}
+          generate_release_notes: true
           body: |
-            ## Blacksite Mod Manager — v${{ env.PKG_VERSION }} (Native Rust / Tauri v2)
+            ## Blacksite Mod Manager — v${{ env.PKG_VERSION }} (Rust / Tauri v2)
 
-            Native Rust backend powered by **Tauri v2** and Windows **WebView2** with full feature parity alongside the Electron edition.
+            Native Rust backend powered by **Tauri v2** and Windows **WebView2**.
 
             ### Download Assets
-            - **Tauri Setup Installer (`Blacksite-Mod-Manager-Tauri-Setup-${{ env.PKG_VERSION }}.exe`)**
-            - **Tauri Portable Binary (`Blacksite-Mod-Manager-Tauri-Portable-${{ env.PKG_VERSION }}.exe`)**
+            - **Setup Installer (`Blacksite-Mod-Manager-Tauri-Setup-${{ env.PKG_VERSION }}.exe`)**
+            - **Portable Binary (`Blacksite-Mod-Manager-Tauri-Portable-${{ env.PKG_VERSION }}.exe`)**
             - **`SHA256SUMS-tauri.txt`**
           draft: false
-          prerelease: true
+          prerelease: false
           files: |
             release-tauri/*.exe
             release-tauri/SHA256SUMS-tauri.txt

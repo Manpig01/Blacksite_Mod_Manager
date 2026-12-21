@@ -1,9 +1,6 @@
 name: CI Build (Rust / Tauri v2 Windows)
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
     branches:
       - main
