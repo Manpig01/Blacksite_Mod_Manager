@@ -1,10 +1,8 @@
-import { InstalledMod, SettingsState, ModProfile, ModActivityEntry } from '../types';
-import { INITIAL_PROFILES } from '../data/fixtureCatalog';
+import { InstalledMod, SettingsState, ModActivityEntry } from '../types';
 import { getKnownDependencyMeta } from '../data/knownDependencies';
 
 const SETTINGS_KEY = 'blacksite_settings_v1';
 const INSTALLED_MODS_KEY = 'blacksite_installed_mods_v1';
-const PROFILES_KEY = 'blacksite_profiles_v1';
 const CONFLICT_IGNORES_KEY = 'blacksite_conflict_ignores_v1';
 const FAVORITE_MODS_KEY = 'blacksite_favorite_mods_v1';
 const ACTIVITY_LOG_KEY = 'blacksite_activity_log_v1';
@@ -12,8 +10,6 @@ const MAX_ACTIVITY_ENTRIES = 200;
 
 let modsWriteTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingModsPayload: InstalledMod[] | null = null;
-let profilesWriteTimer: ReturnType<typeof setTimeout> | null = null;
-let pendingProfilesPayload: ModProfile[] | null = null;
 
 
 const DEFAULT_SETTINGS: SettingsState = {
@@ -23,9 +19,9 @@ const DEFAULT_SETTINGS: SettingsState = {
   clientModPath: 'BepInEx/plugins',
   serverModPath: 'SPT/user/mods',
   isSpt4xLayout: true,
-  activeProfileId: 'prof-default',
   autoCheckUpdates: true,
   autoCheckAppUpdates: true,
+  minimizeToTrayOnClose: false,
   downloadStallTimeoutSeconds: 60,
   theme: 'dark',
   showRecommendedMods: true,
@@ -58,26 +54,12 @@ const LEGACY_DEMO_INSTALL_DATES = new Set([
   '2026-09-18',
 ]);
 
-const LEGACY_DEMO_PROFILE_IDS = new Set(['prof-1', 'prof-2', 'prof-3', 'prof-4']);
-const LEGACY_FAKE_SAVE_IDS = new Set([
-  'account-bear-42',
-  'account-usec-28',
-  'account-hardcore-12',
-]);
-
 function isLegacyFixtureDemoMod(m: InstalledMod): boolean {
   if (!m) return false;
   if (m.id === 'me.sol.sain.legacy-patch') return true;
   if (LEGACY_DEMO_MOD_IDS.has(m.id) && LEGACY_DEMO_INSTALL_DATES.has(m.installDate)) {
     return true;
   }
-  return false;
-}
-
-function isLegacyDemoProfile(p: ModProfile): boolean {
-  if (!p) return false;
-  if (LEGACY_DEMO_PROFILE_IDS.has(p.id)) return true;
-  if (p.linkedSptProfileId && LEGACY_FAKE_SAVE_IDS.has(p.linkedSptProfileId)) return true;
   return false;
 }
 
@@ -177,9 +159,7 @@ export const storageService = {
       const saved = localStorage.getItem(SETTINGS_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.activeProfileId && LEGACY_DEMO_PROFILE_IDS.has(parsed.activeProfileId)) {
-          parsed.activeProfileId = 'prof-default';
-        }
+        delete parsed.activeProfileId;
         return { ...DEFAULT_SETTINGS, ...parsed };
       }
     } catch {
@@ -244,58 +224,6 @@ export const storageService = {
     }, delayMs);
   },
 
-  loadProfiles(): ModProfile[] {
-    try {
-      const saved = localStorage.getItem(PROFILES_KEY);
-      if (saved) {
-        const parsed: ModProfile[] = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          const cleaned = parsed.filter((p) => !isLegacyDemoProfile(p));
-          if (cleaned.length > 0) {
-            if (cleaned.length !== parsed.length) {
-              localStorage.setItem(PROFILES_KEY, JSON.stringify(cleaned));
-            }
-            return cleaned;
-          }
-          localStorage.setItem(PROFILES_KEY, JSON.stringify(INITIAL_PROFILES));
-          return INITIAL_PROFILES;
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return INITIAL_PROFILES;
-  },
-
-  saveProfiles(profiles: ModProfile[]): void {
-    pendingProfilesPayload = null;
-    if (profilesWriteTimer) {
-      clearTimeout(profilesWriteTimer);
-      profilesWriteTimer = null;
-    }
-    try {
-      localStorage.setItem(PROFILES_KEY, JSON.stringify(profiles));
-    } catch {
-      // ignore
-    }
-  },
-
-  saveProfilesDebounced(profiles: ModProfile[], delayMs = 180): void {
-    pendingProfilesPayload = profiles;
-    if (profilesWriteTimer) clearTimeout(profilesWriteTimer);
-    profilesWriteTimer = setTimeout(() => {
-      profilesWriteTimer = null;
-      if (pendingProfilesPayload) {
-        try {
-          localStorage.setItem(PROFILES_KEY, JSON.stringify(pendingProfilesPayload));
-        } catch {
-          // ignore
-        }
-        pendingProfilesPayload = null;
-      }
-    }, delayMs);
-  },
-
   flushPendingWrites(): void {
     if (modsWriteTimer) {
       clearTimeout(modsWriteTimer);
@@ -308,18 +236,6 @@ export const storageService = {
         // ignore
       }
       pendingModsPayload = null;
-    }
-    if (profilesWriteTimer) {
-      clearTimeout(profilesWriteTimer);
-      profilesWriteTimer = null;
-    }
-    if (pendingProfilesPayload) {
-      try {
-        localStorage.setItem(PROFILES_KEY, JSON.stringify(pendingProfilesPayload));
-      } catch {
-        // ignore
-      }
-      pendingProfilesPayload = null;
     }
   },
 

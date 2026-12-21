@@ -11,6 +11,8 @@ import {
   ChevronRight,
   Download,
   Package,
+  Pin,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { InstalledMod, ModKind, ModTag } from '../types';
 import { InstalledSearchBar } from './InstalledSearchBar';
@@ -111,6 +113,9 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
   const [updatesFirst, setUpdatesFirst] = useState(false);
   const [hideDisabled, setHideDisabled] = useState(false);
   const [filterMissingOnly, setFilterMissingOnly] = useState(false);
+  const [filterPinnedOnly, setFilterPinnedOnly] = useState(false);
+  const [filterUpdatesOnly, setFilterUpdatesOnly] = useState(false);
+  const [filterConfigsOnly, setFilterConfigsOnly] = useState(false);
 
   // Auto-Sort & Grouping state
   const [showAutoSortMenu, setShowAutoSortMenu] = useState(false);
@@ -152,16 +157,20 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
   const { requestConfirm, confirmModalProps } = useConfirmDialog();
 
   // Precomputed O(1) counts & lookup maps
-  const { activeCount, disabledCount, updateCount, kindCounts } = useMemo(() => {
+  const { activeCount, disabledCount, updateCount, pinnedCount, configCount, kindCounts } = useMemo(() => {
     let active = 0;
     let disabled = 0;
     let updates = 0;
+    let pinned = 0;
+    let configs = 0;
     const kinds: Record<ModKind, number> = { Server: 0, Client: 0, Both: 0 };
 
     for (const m of installedMods) {
       if (m.isDisabled) disabled++;
       else active++;
       if (m.hasUpdate && !m.isPinned) updates++;
+      if (m.isPinned) pinned++;
+      if (m.configFiles && m.configFiles.length > 0) configs++;
       if (m.kind && kinds[m.kind] !== undefined) {
         kinds[m.kind]++;
       }
@@ -171,6 +180,8 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
       activeCount: active,
       disabledCount: disabled,
       updateCount: updates,
+      pinnedCount: pinned,
+      configCount: configs,
       kindCounts: kinds,
     };
   }, [installedMods]);
@@ -476,6 +487,18 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
       list = list.filter((m) => dependencyStatusMap.get(m.id)?.hasMissing);
     }
 
+    if (filterPinnedOnly) {
+      list = list.filter((m) => Boolean(m.isPinned));
+    }
+
+    if (filterUpdatesOnly) {
+      list = list.filter((m) => Boolean(m.hasUpdate && !m.isPinned));
+    }
+
+    if (filterConfigsOnly) {
+      list = list.filter((m) => Boolean(m.configFiles && m.configFiles.length > 0));
+    }
+
     if (hideDisabled) {
       list = list.filter((m) => !m.isDisabled);
     }
@@ -545,6 +568,9 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
     selectedKind,
     selectedTagFilter,
     filterMissingOnly,
+    filterPinnedOnly,
+    filterUpdatesOnly,
+    filterConfigsOnly,
     hideDisabled,
     updatesFirst,
     sortField,
@@ -1111,6 +1137,66 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
         </div>
       </div>
 
+      {/* Smart Quick Filter Chips */}
+      <div className="flex items-center gap-1.5 flex-wrap mb-2.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => setFilterUpdatesOnly((prev) => !prev)}
+          className={`h-7 px-2.5 rounded-lg border text-[11.5px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+            filterUpdatesOnly
+              ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-bright)]'
+              : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+          }`}
+        >
+          <ArrowUpCircle className="w-3.5 h-3.5" />
+          <span>Updates</span>
+          <span className="font-mono tabular-nums opacity-80">{updateCount}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFilterPinnedOnly((prev) => !prev)}
+          className={`h-7 px-2.5 rounded-lg border text-[11.5px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+            filterPinnedOnly
+              ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-bright)]'
+              : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+          }`}
+        >
+          <Pin className="w-3.5 h-3.5" />
+          <span>Pinned</span>
+          <span className="font-mono tabular-nums opacity-80">{pinnedCount}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFilterConfigsOnly((prev) => !prev)}
+          className={`h-7 px-2.5 rounded-lg border text-[11.5px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+            filterConfigsOnly
+              ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-bright)]'
+              : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+          }`}
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <span>Has Configs</span>
+          <span className="font-mono tabular-nums opacity-80">{configCount}</span>
+        </button>
+
+        {(filterPinnedOnly || filterUpdatesOnly || filterConfigsOnly || filterMissingOnly) && (
+          <button
+            type="button"
+            onClick={() => {
+              setFilterPinnedOnly(false);
+              setFilterUpdatesOnly(false);
+              setFilterConfigsOnly(false);
+              setFilterMissingOnly(false);
+            }}
+            className="h-7 px-2 text-[11.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+          >
+            Clear filters
+          </button>
+        )}
+      </div>
+
       {/* Installed Mod List */}
       <div className="flex-1 overflow-y-auto pr-1 pb-6">
         {displayed.length === 0 ? (
@@ -1134,6 +1220,12 @@ export const InstalledModsTab: React.FC<InstalledModsTabProps> = ({
               <p className="text-xs text-[var(--text-muted)] mt-1 max-w-sm">
                 {filterMissingOnly
                   ? 'All installed mods have their required dependencies satisfied.'
+                  : filterPinnedOnly
+                  ? 'No mods are pinned yet. Click the pin icon on a mod to protect it from updates and bulk actions.'
+                  : filterUpdatesOnly
+                  ? 'All unpinned installed mods are up to date.'
+                  : filterConfigsOnly
+                  ? 'No installed mods currently have detected config files.'
                   : selectedTagFilter !== 'All'
                   ? `No mods tagged "${selectedTagFilter}".`
                   : 'Install mods from Browse Mods or drop an archive to get started.'}

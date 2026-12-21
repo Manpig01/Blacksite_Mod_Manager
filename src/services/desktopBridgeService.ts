@@ -185,6 +185,10 @@ function createTauriBridge(): DesktopBridgeAPI {
       await invoke<boolean>('app_reset_custom_emblem');
     },
 
+    setMinimizeToTray: async (enabled: boolean) => {
+      await invoke<boolean>('window_set_minimize_to_tray', { enabled });
+    },
+
     windowControl: {
       minimize: async () => {
         await invoke<boolean>('window_minimize');

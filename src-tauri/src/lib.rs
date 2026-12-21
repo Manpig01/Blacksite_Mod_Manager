@@ -37,6 +37,7 @@ pub struct AppState {
     pub spt_launcher: Arc<SptLauncherManager>,
     pub is_shutting_down: Arc<AtomicBool>,
     pub last_maximized: Arc<AtomicBool>,
+    pub minimize_to_tray_on_close: Arc<AtomicBool>,
 }
 
 impl Default for AppState {
@@ -46,6 +47,7 @@ impl Default for AppState {
             spt_launcher: Arc::new(SptLauncherManager::default()),
             is_shutting_down: Arc::new(AtomicBool::new(false)),
             last_maximized: Arc::new(AtomicBool::new(false)),
+            minimize_to_tray_on_close: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -543,7 +545,23 @@ async fn graceful_shutdown_and_exit(app: AppHandle, state: Arc<SptLauncherManage
 }
 
 #[tauri::command]
+fn window_set_minimize_to_tray(state: State<'_, AppState>, enabled: bool) -> bool {
+    state
+        .minimize_to_tray_on_close
+        .store(enabled, Ordering::SeqCst);
+    enabled
+}
+
+#[tauri::command]
 async fn window_close(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    if state.minimize_to_tray_on_close.load(Ordering::SeqCst)
+        && !state.is_shutting_down.load(Ordering::SeqCst)
+    {
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.hide();
+        }
+        return Ok(true);
+    }
     let launcher = Arc::clone(&state.spt_launcher);
     let flag = Arc::clone(&state.is_shutting_down);
     tauri::async_runtime::spawn(async move {
@@ -697,12 +715,16 @@ pub fn run() {
                         let state = app_handle.state::<AppState>();
                         if !state.is_shutting_down.load(Ordering::SeqCst) {
                             api.prevent_close();
-                            let app_for_exit = app_handle.clone();
-                            let launcher = Arc::clone(&state.spt_launcher);
-                            let flag = Arc::clone(&state.is_shutting_down);
-                            tauri::async_runtime::spawn(async move {
-                                graceful_shutdown_and_exit(app_for_exit, launcher, flag).await;
-                            });
+                            if state.minimize_to_tray_on_close.load(Ordering::SeqCst) {
+                                let _ = win_clone.hide();
+                            } else {
+                                let app_for_exit = app_handle.clone();
+                                let launcher = Arc::clone(&state.spt_launcher);
+                                let flag = Arc::clone(&state.is_shutting_down);
+                                tauri::async_runtime::spawn(async move {
+                                    graceful_shutdown_and_exit(app_for_exit, launcher, flag).await;
+                                });
+                            }
                         }
                     }
                     _ => {}
@@ -737,6 +759,7 @@ pub fn run() {
             window_minimize,
             window_maximize,
             window_is_maximized,
+            window_set_minimize_to_tray,
             window_close,
         ])
         .run(tauri::generate_context!())

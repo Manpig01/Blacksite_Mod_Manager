@@ -3,7 +3,7 @@ use crate::security::{
     ArchiveEntryMeta, ResourceLimits, SecurityError,
 };
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use walkdir::WalkDir;
@@ -311,6 +311,7 @@ where
     })?;
 
     let mut written_bytes: u64 = 0;
+    let mut copy_buf = vec![0u8; 256 * 1024];
     for i in 0..total_entries {
         let mut entry = archive.by_index(i).map_err(|e| ExtractionError {
             message: format!("Failed reading ZIP entry #{i}: {e}"),
@@ -345,28 +346,45 @@ where
                     format: Some("zip".into()),
                 })?;
             }
-            let mut out_file = File::create(&out_path).map_err(|e| ExtractionError {
+            let out_file = File::create(&out_path).map_err(|e| ExtractionError {
                 message: format!("Failed creating extracted file: {e}"),
                 code: "ERR_FS_WRITE".into(),
                 can_manual_extract: false,
                 format: Some("zip".into()),
             })?;
+            let mut writer = io::BufWriter::with_capacity(256 * 1024, out_file);
 
-            let mut limited = (&mut entry).take(limits.max_extracted_bytes.saturating_sub(written_bytes).saturating_add(1));
-            let copied = io::copy(&mut limited, &mut out_file).map_err(|e| ExtractionError {
-                message: format!("Failed decompressing ZIP entry: {e}"),
-                code: "ERR_EXTRACTION_FAILED".into(),
-                can_manual_extract: true,
+            loop {
+                let n = entry.read(&mut copy_buf).map_err(|e| ExtractionError {
+                    message: format!("Failed decompressing ZIP entry: {e}"),
+                    code: "ERR_EXTRACTION_FAILED".into(),
+                    can_manual_extract: true,
+                    format: Some("zip".into()),
+                })?;
+                if n == 0 {
+                    break;
+                }
+                written_bytes = written_bytes.saturating_add(n as u64);
+                if written_bytes > limits.max_extracted_bytes {
+                    return Err(SecurityError::ArchiveLimitExceeded(format!(
+                        "Actual extracted ZIP payload exceeded limit ({} bytes).",
+                        limits.max_extracted_bytes
+                    ))
+                    .into());
+                }
+                writer.write_all(&copy_buf[..n]).map_err(|e| ExtractionError {
+                    message: format!("Failed writing extracted ZIP entry: {e}"),
+                    code: "ERR_FS_WRITE".into(),
+                    can_manual_extract: false,
+                    format: Some("zip".into()),
+                })?;
+            }
+            writer.flush().map_err(|e| ExtractionError {
+                message: format!("Failed flushing extracted ZIP entry: {e}"),
+                code: "ERR_FS_WRITE".into(),
+                can_manual_extract: false,
                 format: Some("zip".into()),
             })?;
-            written_bytes = written_bytes.saturating_add(copied);
-            if written_bytes > limits.max_extracted_bytes {
-                return Err(SecurityError::ArchiveLimitExceeded(format!(
-                    "Actual extracted ZIP payload exceeded limit ({} bytes).",
-                    limits.max_extracted_bytes
-                ))
-                .into());
-            }
         }
 
         if total_entries > 0 && (i % 15 == 0 || i + 1 == total_entries) {

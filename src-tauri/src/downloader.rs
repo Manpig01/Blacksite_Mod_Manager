@@ -3,12 +3,13 @@ use crate::security::{
 };
 use base64::Engine;
 use futures_util::StreamExt;
+use once_cell::sync::Lazy;
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, REFERER, USER_AGENT};
 use reqwest::{redirect, Client};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tokio::fs::{self, File};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncWriteExt, BufWriter};
 use tokio_util::sync::CancellationToken;
 
 const DESKTOP_USER_AGENT: &str =
@@ -16,6 +17,35 @@ const DESKTOP_USER_AGENT: &str =
 
 const MAX_REDIRECT_HOPS: usize = 10;
 const MAX_IMAGE_BYTES: usize = 15 * 1024 * 1024; // 15 MB
+const DOWNLOAD_WRITE_BUFFER_BYTES: usize = 1024 * 1024; // 1 MB buffered disk writes
+
+static DOWNLOAD_CLIENT: Lazy<Result<Client, String>> = Lazy::new(|| {
+    Client::builder()
+        .redirect(redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(600))
+        .tcp_nodelay(true)
+        .tcp_keepalive(Some(Duration::from_secs(30)))
+        .pool_max_idle_per_host(16)
+        .pool_idle_timeout(Some(Duration::from_secs(90)))
+        .http2_adaptive_window(true)
+        .build()
+        .map_err(|e| format!("Failed to initialize HTTP client: {e}"))
+});
+
+static IMAGE_CLIENT: Lazy<Option<Client>> = Lazy::new(|| {
+    Client::builder()
+        .redirect(redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(15))
+        .tcp_nodelay(true)
+        .tcp_keepalive(Some(Duration::from_secs(30)))
+        .pool_max_idle_per_host(12)
+        .pool_idle_timeout(Some(Duration::from_secs(60)))
+        .http2_adaptive_window(true)
+        .build()
+        .ok()
+});
 
 #[derive(Debug, Clone)]
 pub struct DownloadProgress {
@@ -50,17 +80,12 @@ impl From<SecurityError> for DownloadError {
     }
 }
 
-fn build_http_client() -> Result<Client, DownloadError> {
-    Client::builder()
-        .redirect(redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(600))
-        .build()
-        .map_err(|e| DownloadError {
-            message: format!("Failed to initialize HTTP client: {e}"),
-            code: "ERR_HTTP_CLIENT".into(),
-            status_code: Some(500),
-        })
+fn shared_download_client() -> Result<&'static Client, DownloadError> {
+    DOWNLOAD_CLIENT.as_ref().map_err(|msg| DownloadError {
+        message: msg.clone(),
+        code: "ERR_HTTP_CLIENT".into(),
+        status_code: Some(500),
+    })
 }
 
 fn format_speed(bytes_per_sec: f64) -> String {
@@ -87,7 +112,7 @@ pub async fn stream_download_to_file<F>(
 where
     F: FnMut(DownloadProgress),
 {
-    let client = build_http_client()?;
+    let client = shared_download_client()?;
 
     if let Some(parent) = dest_file_path.parent() {
         fs::create_dir_all(parent).await.map_err(|e| DownloadError {
@@ -257,16 +282,19 @@ where
         .into());
     }
 
-    let mut file = File::create(dest_file_path).await.map_err(|e| DownloadError {
+    let raw_file = File::create(dest_file_path).await.map_err(|e| DownloadError {
         message: format!("Failed to create destination file: {e}"),
         code: "ERR_FS_WRITE".into(),
         status_code: Some(500),
     })?;
+    let mut file = BufWriter::with_capacity(DOWNLOAD_WRITE_BUFFER_BYTES, raw_file);
 
     let mut stream = res.bytes_stream();
     let mut bytes_received: u64 = 0;
     let started = Instant::now();
     let mut last_emit = Instant::now();
+    let mut last_emit_bytes: u64 = 0;
+    let mut smoothed_bps: f64 = 0.0;
 
     loop {
         let next_chunk = tokio::select! {
@@ -309,8 +337,16 @@ where
             status_code: Some(500),
         })?;
 
-        if last_emit.elapsed() >= Duration::from_millis(120) {
-            let elapsed = started.elapsed().as_secs_f64().max(0.05);
+        let dt = last_emit.elapsed();
+        if dt >= Duration::from_millis(100) {
+            let window_secs = dt.as_secs_f64().max(0.05);
+            let window_bytes = bytes_received.saturating_sub(last_emit_bytes) as f64;
+            let inst_bps = window_bytes / window_secs;
+            smoothed_bps = if smoothed_bps <= 0.0 {
+                inst_bps
+            } else {
+                smoothed_bps * 0.65 + inst_bps * 0.35
+            };
             let pct = if total_bytes > 0 {
                 ((bytes_received as f64 / total_bytes as f64) * 100.0).min(99.0) as u8
             } else {
@@ -320,9 +356,10 @@ where
                 bytes_received,
                 total_bytes,
                 percent: pct,
-                speed_label: format_speed(bytes_received as f64 / elapsed),
+                speed_label: format_speed(smoothed_bps),
             });
             last_emit = Instant::now();
+            last_emit_bytes = bytes_received;
         }
     }
 
@@ -364,11 +401,7 @@ pub async fn fetch_image_data_url(image_url: &str) -> Option<String> {
         return None;
     }
 
-    let client = Client::builder()
-        .redirect(redirect::Policy::none())
-        .timeout(Duration::from_secs(15))
-        .build()
-        .ok()?;
+    let client = IMAGE_CLIENT.as_ref()?;
 
     let mut headers = HeaderMap::new();
     headers.insert(USER_AGENT, HeaderValue::from_static(DESKTOP_USER_AGENT));

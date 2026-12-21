@@ -584,131 +584,155 @@ where
         .performance_mode
         .clone()
         .unwrap_or_else(|| "balanced".into());
-    let queue_id = params.queue_id.clone();
-    let mod_name_clone = params.mod_name.clone();
+    let queue_id = params.queue_id;
+    let mod_name = params.mod_name;
+    let mod_version = params.version.unwrap_or_else(|| "1.0.0".into());
+    let spt_version = params.spt_version;
+    let preferred_server_mod_path = params.preferred_server_mod_path;
 
-    let extract_res = extract_archive(
-        &archive_path,
-        &extract_dir,
-        &perf_mode,
-        &limits,
-        |pct, msg| {
-            on_progress(DesktopInstallProgressEvent {
-                queue_id: queue_id.clone(),
-                mod_name: Some(mod_name_clone.clone()),
-                stage: Some("extracting".into()),
-                percent: Some(pct),
-                bytes_received: None,
-                total_bytes: None,
-                download_speed: Some(msg.to_string()),
-            });
-        },
-    );
+    let result = tokio::task::spawn_blocking(move || {
+        let queue_id_prog = queue_id.clone();
+        let mod_name_prog = mod_name.clone();
+        let extract_res = extract_archive(
+            &archive_path,
+            &extract_dir,
+            &perf_mode,
+            &limits,
+            |pct, msg| {
+                on_progress(DesktopInstallProgressEvent {
+                    queue_id: queue_id_prog.clone(),
+                    mod_name: Some(mod_name_prog.clone()),
+                    stage: Some("extracting".into()),
+                    percent: Some(pct),
+                    bytes_received: None,
+                    total_bytes: None,
+                    download_speed: Some(msg.to_string()),
+                });
+            },
+        );
 
-    if let Err(err) = extract_res {
-        let size_mb = fs::metadata(&archive_path)
-            .map(|m| format!("{:.1}", m.len() as f64 / (1024.0 * 1024.0)))
-            .ok();
-        let keep_for_manual = err.can_manual_extract
-            && err.code != "ERR_UNSAFE_ARCHIVE"
-            && err.code != "ERR_ARCHIVE_LIMIT_EXCEEDED";
-        if !keep_for_manual {
-            let _ = fs::remove_dir_all(&staging_base);
+        if let Err(err) = extract_res {
+            let size_mb = fs::metadata(&archive_path)
+                .map(|m| format!("{:.1}", m.len() as f64 / (1024.0 * 1024.0)))
+                .ok();
+            let keep_for_manual = err.can_manual_extract
+                && err.code != "ERR_UNSAFE_ARCHIVE"
+                && err.code != "ERR_ARCHIVE_LIMIT_EXCEEDED";
+            if !keep_for_manual {
+                let _ = fs::remove_dir_all(&staging_base);
+            }
+            return DesktopInstallModResult {
+                success: false,
+                error: Some(err.message),
+                error_code: Some(err.code),
+                status_code: Some(500),
+                can_manual_extract: Some(keep_for_manual),
+                archive_path: if keep_for_manual {
+                    Some(archive_path.to_string_lossy().to_string())
+                } else {
+                    None
+                },
+                format: err.format,
+                destination_dir: if keep_for_manual {
+                    Some(spt_root.to_string_lossy().to_string())
+                } else {
+                    None
+                },
+                archive_size_mb: size_mb,
+                kind: None,
+                server_path: None,
+                client_path: None,
+                client_paths: None,
+            };
         }
-        return DesktopInstallModResult {
-            success: false,
-            error: Some(err.message),
-            error_code: Some(err.code),
-            status_code: Some(500),
-            can_manual_extract: Some(keep_for_manual),
-            archive_path: if keep_for_manual {
-                Some(archive_path.to_string_lossy().to_string())
-            } else {
-                None
-            },
-            format: err.format,
-            destination_dir: if keep_for_manual {
-                Some(spt_root.to_string_lossy().to_string())
-            } else {
-                None
-            },
-            archive_size_mb: size_mb,
-            kind: None,
-            server_path: None,
-            client_path: None,
-            client_paths: None,
-        };
-    }
 
-    on_progress(DesktopInstallProgressEvent {
-        queue_id: params.queue_id.clone(),
-        mod_name: Some(params.mod_name.clone()),
-        stage: Some("routing".into()),
-        percent: Some(90),
-        bytes_received: None,
-        total_bytes: None,
-        download_speed: Some("Deploying files via VFS hardlinks...".into()),
-    });
+        on_progress(DesktopInstallProgressEvent {
+            queue_id: queue_id.clone(),
+            mod_name: Some(mod_name.clone()),
+            stage: Some("routing".into()),
+            percent: Some(90),
+            bytes_received: None,
+            total_bytes: None,
+            download_speed: Some("Deploying files via VFS hardlinks...".into()),
+        });
 
-    let layout = inspect_spt_directory(
-        &spt_root.to_string_lossy(),
-        Some(&params.spt_version),
-        params.preferred_server_mod_path.as_deref(),
-    );
+        let layout = inspect_spt_directory(
+            &spt_root.to_string_lossy(),
+            Some(&spt_version),
+            preferred_server_mod_path.as_deref(),
+        );
 
-    let route_res = route_extracted_mod_to_spt(
-        &extract_dir,
-        &spt_root,
-        &params.mod_name,
-        params.version.as_deref().unwrap_or("1.0.0"),
-        &layout.server_mod_path,
-    );
+        let route_res = route_extracted_mod_to_spt(
+            &extract_dir,
+            &spt_root,
+            &mod_name,
+            &mod_version,
+            &layout.server_mod_path,
+        );
 
-    let _ = fs::remove_dir_all(&staging_base);
+        let _ = fs::remove_dir_all(&staging_base);
 
-    match route_res {
-        Ok(routed) => {
-            on_progress(DesktopInstallProgressEvent {
-                queue_id: params.queue_id,
-                mod_name: Some(params.mod_name),
-                stage: Some("installed".into()),
-                percent: Some(100),
-                bytes_received: None,
-                total_bytes: None,
-                download_speed: Some("Installed".into()),
-            });
-            DesktopInstallModResult {
-                success: true,
-                error: None,
-                error_code: None,
-                status_code: Some(200),
+        match route_res {
+            Ok(routed) => {
+                on_progress(DesktopInstallProgressEvent {
+                    queue_id,
+                    mod_name: Some(mod_name),
+                    stage: Some("installed".into()),
+                    percent: Some(100),
+                    bytes_received: None,
+                    total_bytes: None,
+                    download_speed: Some("Installed".into()),
+                });
+                DesktopInstallModResult {
+                    success: true,
+                    error: None,
+                    error_code: None,
+                    status_code: Some(200),
+                    can_manual_extract: Some(false),
+                    archive_path: None,
+                    format: None,
+                    destination_dir: None,
+                    archive_size_mb: None,
+                    kind: Some(routed.kind),
+                    server_path: routed.server_path,
+                    client_path: routed.client_path,
+                    client_paths: Some(routed.client_paths),
+                }
+            }
+            Err(err) => DesktopInstallModResult {
+                success: false,
+                error: Some(err),
+                error_code: Some("ERR_ROUTING_FAILED".into()),
+                status_code: Some(500),
                 can_manual_extract: Some(false),
                 archive_path: None,
                 format: None,
                 destination_dir: None,
                 archive_size_mb: None,
-                kind: Some(routed.kind),
-                server_path: routed.server_path,
-                client_path: routed.client_path,
-                client_paths: Some(routed.client_paths),
-            }
+                kind: None,
+                server_path: None,
+                client_path: None,
+                client_paths: None,
+            },
         }
-        Err(err) => DesktopInstallModResult {
-            success: false,
-            error: Some(err),
-            error_code: Some("ERR_ROUTING_FAILED".into()),
-            status_code: Some(500),
-            can_manual_extract: Some(false),
-            archive_path: None,
-            format: None,
-            destination_dir: None,
-            archive_size_mb: None,
-            kind: None,
-            server_path: None,
-            client_path: None,
-            client_paths: None,
-        },
-    }
+    })
+    .await;
+
+    result.unwrap_or_else(|e| DesktopInstallModResult {
+        success: false,
+        error: Some(format!("Installation worker panicked: {e}")),
+        error_code: Some("ERR_WORKER_PANIC".into()),
+        status_code: Some(500),
+        can_manual_extract: Some(false),
+        archive_path: None,
+        format: None,
+        destination_dir: None,
+        archive_size_mb: None,
+        kind: None,
+        server_path: None,
+        client_path: None,
+        client_paths: None,
+    })
 }
 
 fn remove_path_recursive(target: &Path) -> std::io::Result<()> {

@@ -35,6 +35,25 @@ interface UseInstallQueueParams {
   }) => void;
 }
 
+async function runWithConcurrency<T>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<unknown>
+): Promise<void> {
+  if (items.length === 0) return;
+  const maxWorkers = Math.max(1, Math.min(limit, items.length));
+  let cursor = 0;
+  const runners = Array.from({ length: maxWorkers }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      await worker(items[idx]);
+    }
+  });
+  await Promise.all(runners);
+}
+
+const MAX_CONCURRENT_INSTALLS = 3;
+
 export function useInstallQueue({
   settings,
   installedMods,
@@ -715,7 +734,7 @@ export function useInstallQueue({
         'info'
       );
 
-      for (const dep of selectedDeps) {
+      await runWithConcurrency(selectedDeps, MAX_CONCURRENT_INSTALLS, async (dep) => {
         const known =
           getKnownDependencyMeta(dep.guid) ||
           getKnownDependencyMeta(dep.name) ||
@@ -777,7 +796,7 @@ export function useInstallQueue({
             fikaCompatibility: true,
           }
         );
-      }
+      });
 
       await handleInstallMod(targetMod, targetVersion, undefined, true);
     },
@@ -1026,7 +1045,12 @@ export function useInstallQueue({
   const handleBatchDownloadMissingMods = useCallback(
     (missingMods: BsiteBundleModEntry[]) => {
       if (missingMods.length === 0) return;
-      for (const m of missingMods) {
+      showToast(
+        'Batch Download Queued',
+        `Queued ${missingMods.length} missing mod${missingMods.length > 1 ? 's' : ''} (up to ${MAX_CONCURRENT_INSTALLS} concurrent downloads).`,
+        'info'
+      );
+      void runWithConcurrency(missingMods, MAX_CONCURRENT_INSTALLS, (m) =>
         queueInstall(
           m.name,
           m.author || 'Forge Author',
@@ -1035,12 +1059,7 @@ export function useInstallQueue({
           m.guid || m.id,
           m.sourceHubId,
           m.downloadUrl
-        );
-      }
-      showToast(
-        'Batch Download Queued',
-        `Queued ${missingMods.length} missing mod${missingMods.length > 1 ? 's' : ''} from .bsite loadout for installation.`,
-        'info'
+        )
       );
     },
     [queueInstall, showToast]

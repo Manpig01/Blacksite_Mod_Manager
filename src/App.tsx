@@ -41,7 +41,7 @@ import { storageService } from './services/storageService';
 import { apiService } from './services/apiService';
 import { errorLogService } from './services/errorLogService';
 import { getDesktopBridge } from './services/desktopBridgeService';
-import { ConfigBackupEntry } from './services/configBackupService';
+import { ConfigBackupEntry, createConfigBackup } from './services/configBackupService';
 import { checkForAppUpdate } from './services/appUpdateService';
 import { useToastQueue } from './hooks/useToastQueue';
 import { useConfirmDialog } from './hooks/useConfirmDialog';
@@ -268,6 +268,14 @@ export const App: React.FC = () => {
     }
   }, [settings.theme]);
 
+  // Sync minimize-to-tray preference with native Tauri window manager
+  useEffect(() => {
+    const bridge = getDesktopBridge();
+    if (bridge?.setMinimizeToTray) {
+      Promise.resolve(bridge.setMinimizeToTray(Boolean(settings.minimizeToTrayOnClose))).catch(() => {});
+    }
+  }, [settings.minimizeToTrayOnClose]);
+
   // Global Ctrl+K / Cmd+K Command Palette listener
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
@@ -463,6 +471,15 @@ export const App: React.FC = () => {
 
   const handleUpdateMod = async (mod: InstalledMod): Promise<void> => {
     if (!mod.latestVersion) return;
+
+    if (mod.configFiles && mod.configFiles.length > 0) {
+      try {
+        createConfigBackup([mod], settings.sptVersion, `Pre-update: ${mod.name} (v${mod.version})`);
+      } catch {
+        // Skip snapshot when no serializable config entries are present
+      }
+    }
+
     showToast(
       'Config-Safe Update',
       `Preserving configs and updating ${mod.name} to v${mod.latestVersion}...`,

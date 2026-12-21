@@ -20,12 +20,12 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: 'npm'
 
       - name: Setup Rust Stable Toolchain
@@ -62,7 +62,7 @@ jobs:
         run: npx --yes @tauri-apps/cli@2 build --bundles nsis
 
       - name: Upload Tauri Windows Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: blacksite-tauri-rust-windows-${{ github.run_number }}
           path: |

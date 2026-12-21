@@ -756,9 +756,24 @@ test('Tauri v2 Rust backend maintains version sync, full IPC command parity, and
 
   // Native Tauri v2 drag-and-drop listener & system tray config invariants
   assert.ok(cargoToml.includes('"tray-icon"'), 'Cargo.toml must enable tray-icon feature');
+  assert.ok(cargoToml.includes('"http2"'), 'Cargo.toml must enable http2 feature for reqwest');
   assert.equal(tauriConf.app.trayIcon?.id, 'blacksite-tray', 'tauri.conf.json must configure blacksite-tray');
   assert.ok(rustLib.includes('WindowEvent::DragDrop'), 'lib.rs must listen to WindowEvent::DragDrop');
   assert.ok(rustLib.includes('desktop:file-drop'), 'lib.rs must emit desktop:file-drop');
   assert.ok(rustLib.includes('blacksite-tray'), 'lib.rs must bind blacksite-tray menu and click handlers');
+  assert.ok(rustLib.includes('minimize_to_tray_on_close'), 'lib.rs must track minimize_to_tray_on_close');
   assert.equal(bridgeSrc.includes('isElectron'), false, 'desktopBridgeService.ts must not contain isElectron');
+
+  // Download/install speed & Node 24 GitHub Actions invariants
+  const rustDownloader = fs.readFileSync(path.join(root, 'src-tauri', 'src', 'downloader.rs'), 'utf8');
+  const rustModManager = fs.readFileSync(path.join(root, 'src-tauri', 'src', 'mod_manager.rs'), 'utf8');
+  assert.ok(rustDownloader.includes('DOWNLOAD_CLIENT'), 'downloader.rs must reuse pooled DOWNLOAD_CLIENT');
+  assert.ok(rustDownloader.includes('BufWriter'), 'downloader.rs must use buffered disk writes');
+  assert.ok(rustArchive.includes('BufWriter'), 'archive.rs must use buffered ZIP writes');
+  assert.ok(rustModManager.includes('spawn_blocking'), 'mod_manager.rs must offload extraction/routing via spawn_blocking');
+  assert.ok(tauriCi.includes('actions/checkout@v7'), 'tauri-ci.yml must use actions/checkout@v7');
+  assert.ok(tauriCi.includes('actions/setup-node@v7'), 'tauri-ci.yml must use actions/setup-node@v7');
+  assert.ok(tauriCi.includes('actions/upload-artifact@v6'), 'tauri-ci.yml must use actions/upload-artifact@v6');
+  assert.ok(tauriRelease.includes('actions/checkout@v7'), 'tauri-release.yml must use actions/checkout@v7');
+  assert.ok(tauriRelease.includes('actions/setup-node@v7'), 'tauri-release.yml must use actions/setup-node@v7');
 });

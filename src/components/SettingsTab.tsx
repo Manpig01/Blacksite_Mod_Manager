@@ -675,15 +675,36 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               )}
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={settings.autoCheckAppUpdates !== false}
-                onChange={(e) => onUpdateSettings({ autoCheckAppUpdates: e.target.checked })}
-                className="accent-[var(--accent)] cursor-pointer"
-              />
-              <span>Auto-check app updates on startup</span>
-            </label>
+            <div className="flex items-center gap-4 flex-wrap">
+              <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={settings.autoCheckAppUpdates !== false}
+                  onChange={(e) => onUpdateSettings({ autoCheckAppUpdates: e.target.checked })}
+                  className="accent-[var(--accent)] cursor-pointer"
+                />
+                <span>Auto-check app updates on startup</span>
+              </label>
+
+              <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.minimizeToTrayOnClose)}
+                  onChange={(e) => {
+                    onUpdateSettings({ minimizeToTrayOnClose: e.target.checked });
+                    onShowToast(
+                      'Window Behavior Updated',
+                      e.target.checked
+                        ? 'Closing the window will minimize Blacksite to the system tray.'
+                        : 'Closing the window will shut down Blacksite normally.',
+                      'info'
+                    );
+                  }}
+                  className="accent-[var(--accent)] cursor-pointer"
+                />
+                <span>Minimize to tray on close</span>
+              </label>
+            </div>
           </div>
         </div>
       </section>

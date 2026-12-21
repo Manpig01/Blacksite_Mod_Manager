@@ -163,23 +163,6 @@ export interface QueueItem {
   extraMeta?: Partial<InstalledMod>;
 }
 
-export interface ModProfile {
-  id: string;
-  name: string;
-  description: string;
-  enabledModIds: string[];
-  createdDate: string;
-  createdAt?: number;
-  updatedAt?: number;
-  isDefault?: boolean;
-  customLoadOrder?: Record<string, number>;
-  linkedSptProfileId?: string; // ID of character profile in user/profiles/*.json
-  linkedSptProfileName?: string; // Display name of Tarkov character (e.g. BEAR Level 45)
-  modConfigs?: Record<string, Record<string, any>>; // Custom config overrides
-  tags?: string[];
-  bannerColor?: string; // Tactical accent hex color
-}
-
 export type ExtractionPerformanceMode = 'balanced' | 'turbo' | 'smooth';
 
 export interface SettingsState {
@@ -189,9 +172,9 @@ export interface SettingsState {
   clientModPath: string; // BepInEx/plugins
   serverModPath: string; // SPT_Runtime/user/mods
   isSpt4xLayout: boolean;
-  activeProfileId: string;
   autoCheckUpdates: boolean;
   autoCheckAppUpdates?: boolean;
+  minimizeToTrayOnClose?: boolean;
   downloadStallTimeoutSeconds: number;
   theme: 'dark' | 'light';
   showRecommendedMods?: boolean;
@@ -405,26 +388,6 @@ export interface SptPlayerProfile {
   edition: string;
   wipeVersion?: string;
   lastPlayed?: string;
-}
-
-export interface ProfileDiffResult {
-  profileA: ModProfile;
-  profileB: ModProfile;
-  commonMods: InstalledMod[];
-  onlyInProfileA: InstalledMod[];
-  onlyInProfileB: InstalledMod[];
-  versionMismatches: {
-    modId: string;
-    modName: string;
-    versionA: string;
-    versionB: string;
-  }[];
-  loadOrderMismatches: {
-    modId: string;
-    modName: string;
-    orderA?: number;
-    orderB?: number;
-  }[];
 }
 
 export interface BsiteBundleModEntry {
@@ -646,6 +609,7 @@ export interface DesktopBridgeAPI {
   setCustomEmblem?: (dataUrl: string) => Promise<void> | void;
   updateAppIcon?: (buffer: ArrayBuffer) => Promise<void> | void;
   resetCustomEmblem?: () => Promise<void> | void;
+  setMinimizeToTray?: (enabled: boolean) => Promise<void> | void;
   windowControl?: DesktopWindowControlAPI;
 }
 

@@ -1,4 +1,4 @@
-import { Mod, ModCategory, SptVersionInfo, ModProfile } from '../types';
+import { Mod, ModCategory, SptVersionInfo } from '../types';
 
 export const SPT_VERSIONS: SptVersionInfo[] = [
   { id: 55, version: "4.1.6", versionMajor: 4, versionMinor: 1, versionPatch: 6, versionLabels: "", modCount: 431, link: "https://github.com/SP-Tushonka/build/releases/tag/4.1.6", colorClass: "green" },
@@ -678,21 +678,6 @@ export const FIXTURE_MODS: Mod[] = [
         published_at: "2026-08-14T11:00:00Z"
       }
     ]
-  }
-];
-
-export const INITIAL_PROFILES: ModProfile[] = [
-  {
-    id: "prof-default",
-    name: "Default Loadout",
-    description: "Primary Single Player Tarkov mod loadout synced with your SPT directory",
-    enabledModIds: [],
-    createdDate: "2026-10-01",
-    createdAt: 1727740800000,
-    updatedAt: 1727740800000,
-    isDefault: true,
-    tags: ["Default"],
-    bannerColor: "#EA580C",
   }
 ];
 

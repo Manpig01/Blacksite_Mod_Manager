@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { InstalledMod, ModProfile, SettingsState } from '../types';
+import { InstalledMod, SettingsState } from '../types';
 import { getDesktopBridge } from '../services/desktopBridgeService';
 import { storageService } from '../services/storageService';
 import { getKnownDependencyMeta } from '../data/knownDependencies';
@@ -9,7 +9,6 @@ interface UseDiskScannerParams {
   settings: SettingsState;
   onUpdateSettings: (partial: Partial<SettingsState>) => void;
   setInstalledMods: React.Dispatch<React.SetStateAction<InstalledMod[]>>;
-  setProfiles?: React.Dispatch<React.SetStateAction<ModProfile[]>>;
   setStatusText: (text: string) => void;
   showToast: ShowToastFn;
   onRequestManualDirectory?: () => void;
@@ -19,7 +18,6 @@ export function useDiskScanner({
   settings,
   onUpdateSettings,
   setInstalledMods,
-  setProfiles,
   setStatusText,
   showToast,
   onRequestManualDirectory,
@@ -184,21 +182,6 @@ export function useDiskScanner({
             return enriched;
           });
 
-          if (setProfiles) {
-            setProfiles((prevProfiles) => {
-              const enabledIds = diskMods
-                .filter((m) => !m.isDisabled && m.id)
-                .map((m) => String(m.id));
-              const updatedProfiles = prevProfiles.map((p) =>
-                p.id === settings.activeProfileId
-                  ? { ...p, enabledModIds: enabledIds, updatedAt: Date.now() }
-                  : p
-              );
-              storageService.saveProfiles(updatedProfiles);
-              return updatedProfiles;
-            });
-          }
-
           if (layoutWarningText) {
             showToast('SPT Layout Warning', layoutWarningText, 'warning');
           }
@@ -231,10 +214,8 @@ export function useDiskScanner({
       settings.sptDirectory,
       settings.sptVersion,
       settings.serverModPath,
-      settings.activeProfileId,
       onUpdateSettings,
       setInstalledMods,
-      setProfiles,
       setStatusText,
       showToast,
     ]
